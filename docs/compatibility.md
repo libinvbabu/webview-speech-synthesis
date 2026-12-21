@@ -18,6 +18,14 @@ Compared with the [Web Speech synthesis draft](https://webaudio.github.io/web-sp
 | Event detail | Original utterance, elapsedTime in seconds measured from observed start, error code on failure. charIndex and charLength are zero, name is empty. No specialized event constructors, trusted events or position tracking. |
 | Other surfaces | No SSML processing, marks, word boundaries, pause events, background narration, recognition or full Web IDL property conversion. No change to Chrome's native API. |
 
+## Cancellation boundary
+
+Native `stop()` keeps foreground approval. After the handshake it rotates the session and cancels the batch when the renderer receives the reset. Before the first acknowledgement, the host cannot date individual page calls. A Stop or foreground revocation cancels **everything queued in that document when the first acknowledgement arrives**, including calls made after Stop but before delivery. Repeated early stops coalesce. Each retired item gets one `canceled` error. A replacement from an error handler can run under the new active token. A new document has its own boundary.
+
+Page `cancel()` clears synchronously, including before the handshake. Later calls survive that page cancellation. A future timer that has yet to call `speak()` belongs to the site. The sample's Cancel button explicitly clears its timer. Native Stop cannot cancel site timers.
+
+For host Back, Forward or possible fragment changes, [stop before traversal](../README.md#migration-for-back-and-forward). A surviving document keeps its voices. A full document change requires a fresh visible commit and handshake.
+
 ## Voice policy
 
 The snapshot contains up to 512 distinct engine voices, ordered by stable IDs derived from language tag and engine voice name. Only installed entries are eligible. The default flag identifies the engine default if present. A filtered default does not promote another voice to default. IDs apply within an engine and can change when its data changes.

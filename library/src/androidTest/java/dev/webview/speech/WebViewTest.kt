@@ -76,6 +76,7 @@ class WebViewTest {
     private val engines = CopyOnWriteArrayList<Probe>()
     private val rules = setOf(SITE)
     private class Page(val view: WebView, val handle: WebViewSpeechSynthesis.Handle) {
+        @Volatile var holdCommit = false
         @Volatile var commits = 0
         @Volatile var lost = false
     }
@@ -84,7 +85,9 @@ class WebViewTest {
     @After fun tearDown() { host.close() }
     private fun ui(block: (TestHost) -> Unit) { host.onActivity { block(it) } }
 
-    private fun open(url: String = SITE, approve: Boolean = true, preload: String? = null): Page {
+    private fun open(
+        url: String = SITE, approve: Boolean = true, preload: String? = null, holdCommit: Boolean = false
+    ): Page {
         lateinit var page: Page
         ui { activity ->
             val view = WebView(activity)
@@ -97,7 +100,7 @@ class WebViewTest {
             }
             assertEquals(WebViewSpeechSynthesis.Status.INSTALLED, result.status)
             val handle = result.handle!!
-            page = Page(view, handle)
+            page = Page(view, handle).also { it.holdCommit = holdCommit }
             activity.cleanup += {
                 if (!page.lost) {
                     handle.close()
@@ -121,7 +124,7 @@ class WebViewTest {
                 }
                 override fun onPageStarted(view: WebView, url: String?, icon: Bitmap?) = handle.onPageStarted()
                 override fun onPageCommitVisible(view: WebView, url: String?) {
-                    handle.onPageCommitVisible()
+                    if (!page.holdCommit) handle.onPageCommitVisible()
                     page.commits++
                 }
                 override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -439,6 +442,85 @@ class WebViewTest {
         assertEquals(1, probe.stops)
         assertEquals(1, probe.calls.size)
         assertEquals(1, engines.size)
+    }
+
+    private fun heldQueue(replace: Boolean = false): Page {
+        val page = open(holdCommit = true)
+        js(page, """
+            const a = new SpeechSynthesisUtterance('first');
+            a.onerror = e => { trace.push('first:'+e.error); if ($replace) say('replacement'); };
+            speechSynthesis.speak(a);
+            say('second')
+        """)
+        assertEquals("true", js(page, "speechSynthesis.pending && !speechSynthesis.speaking"))
+        assertTrue(engines.isEmpty())
+        return page
+    }
+
+    private fun finishOnlyFresh(page: Page, probe: Probe, text: String, prefix: String) {
+        waitFor("fresh submission") { probe.calls.isNotEmpty() }
+        val (id, request) = probe.calls.single()
+        assertEquals(text, request.text)
+        ui { probe.emit(id, Progress.START); probe.emit(id, Progress.DONE); probe.emit(id, Progress.ERROR) }
+        waitFor("fresh completed once") {
+            js(page, "trace.join()") == "\"$prefix,start,end\"" &&
+                js(page, "speechSynthesis.pending || speechSynthesis.speaking") == "false"
+        }
+        assertEquals(1, probe.calls.size)
+    }
+
+    @Test fun stopBeforeHelloCancelsBothAndAllowsFreshSpeech() {
+        val page = heldQueue()
+        ui { page.handle.stop(); page.handle.stop(); page.handle.onPageCommitVisible() }
+        val probe = ready(page)
+        waitFor("first hello processed") { probe.calls.isNotEmpty() || js(page, "trace.length") == "2" }
+        assertEquals("submissions before fresh request", 0, probe.calls.size)
+        assertEquals("\"first:canceled,canceled\"", js(page, "trace.join()"))
+        assertEquals("false", js(page, "speechSynthesis.pending || speechSynthesis.speaking"))
+        js(page, "say('fresh')")
+        finishOnlyFresh(page, probe, "fresh", "first:canceled,canceled")
+    }
+
+    @Test fun revokeAndResumeBeforeHelloRetiresBatchBeforeErrorHandler() {
+        val page = heldQueue(replace = true)
+        ui { page.handle.setForeground(false); page.handle.setForeground(true) }
+        // Even a call made between native cancellation and the first ack is part of that batch.
+        js(page, "say('ambiguous')")
+        ui { page.handle.onPageCommitVisible() }
+        finishOnlyFresh(page, ready(page), "replacement", "first:canceled,canceled,canceled")
+    }
+
+    @Test fun delayedHelloAndPageCancelHaveIndependentBoundaries() {
+        val page = heldQueue()
+        js(page, "speechSynthesis.cancel(); say('kept')")
+        ui { page.handle.onPageCommitVisible() }
+        finishOnlyFresh(page, ready(page), "kept", "first:canceled,canceled")
+    }
+
+    @Test fun preHelloStopExpiresOnDocumentChange() {
+        val page = heldQueue()
+        ui {
+            page.handle.stop()
+            // Also hold the next commit so its first request precedes hello.
+            page.view.loadUrl("$SITE/new")
+        }
+        waitFor("new document") { page.commits == 2 }
+        js(page, "say('new')")
+        ui { page.handle.onPageCommitVisible() }
+        val probe = ready(page)
+        waitFor("new submission") { probe.calls.isNotEmpty() }
+        assertEquals("new", probe.calls.single().second.text)
+    }
+
+    @Test fun stopWhileInitializingDoesNotDispatchOldWork() {
+        val page = open()
+        val probe = engine()
+        js(page, "say(); say()")
+        ui { page.handle.stop() }
+        waitFor("both canceled") { js(page, "trace.join()") == "\"canceled,canceled\"" }
+        ui { probe.initialize() }
+        js(page, "say('fresh')")
+        finishOnlyFresh(page, probe, "fresh", "canceled,canceled")
     }
 
     @Test fun foregroundRevocationDuringInitialization() {
