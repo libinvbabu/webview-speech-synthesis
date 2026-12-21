@@ -1,12 +1,14 @@
 # 0.1.0 candidate verification
 
-**GO for local code review. HOLD for public distribution.** Both regressions and the blocking-call risk have deterministic coverage. A physical run of this revision, additional device coverage, exact-commit hosted CI and release authorization remain open. [Individual test results](evidence/0.1.0-tests.txt) · [Checksums and artifact paths](evidence/0.1.0-SHA256SUMS) · [Release procedure](release.md)
+**GO for code review. HOLD for public distribution.** The 0.1.0 candidate passed [physical Google TTS validation](#physical-google-tts-on-010), including listener-confirmed offline Hindi. API 23, an additional OEM engine and release authorization remain open. [Individual test results](evidence/0.1.0-tests.txt) · [Checksums and artifact paths](evidence/0.1.0-SHA256SUMS) · [Release procedure](release.md)
 
 ## Scope and baseline
 
-Tested 2026-12-21 UTC on branch `fix/0.1.0-speech-lifecycle`. Use `git rev-parse HEAD` to identify this checkout. Remote main and the clean starting tree were both `3c5df6cfeef1f7d192ac669d013717316f22be23`. Initial `node --test tests/*.mjs` passed 11/11 and `./gradlew --offline :library:testDebugUnitTest --rerun-tasks` passed 17/17. No baseline suite failures. The [passing Actions run](https://github.com/libinvbabu/webview-speech-synthesis/actions/runs/50895098021) and [physical Google TTS evidence](verification-3c5df6c.md) apply **only to 3c5df6c**. No feature-branch push or PR. The [updated workflow](../.github/workflows/verify.yml) requires its own run on this candidate.
+Tested 2026-12-21 UTC on [candidate d1032d8](https://github.com/libinvbabu/webview-speech-synthesis/commit/d1032d809c47b5a1a6f5edd40bc3a9b8aab4fce2) from `fix/0.1.0-speech-lifecycle`. Both [push CI](https://github.com/libinvbabu/webview-speech-synthesis/actions/runs/50904377105) and [PR CI](https://github.com/libinvbabu/webview-speech-synthesis/actions/runs/50904445231) passed. See [PR #1](https://github.com/libinvbabu/webview-speech-synthesis/pull/1) for checks on subsequent revisions.
 
-Used OpenJDK 17.0.19, Gradle 8.13, SDK 36, build tools 35.0.0, Node 22.22.3, Python 3.9.6 and ADB 37.0.0. ADB initially listed no devices. A dedicated offline Android 15 emulator was created for this run. No personal device settings were changed.
+Remote main and the clean starting tree were both `3c5df6cfeef1f7d192ac669d013717316f22be23`. Initial `node --test tests/*.mjs` passed 11/11 and `./gradlew --offline :library:testDebugUnitTest --rerun-tasks` passed 17/17. No baseline suite failures. The [earlier physical run](verification-3c5df6c.md) covers only that preview.
+
+Used OpenJDK 17.0.19, Gradle 8.13, SDK 36, build tools 35.0.0, Node 22.22.3, Python 3.9.6 and ADB 37.0.0. The initial run used an isolated Android 15 emulator. A subsequent USB run on Android 17 used the same sample APK.
 
 ## Regression evidence
 
@@ -69,7 +71,48 @@ The repeated subset ran three consecutive times, failing immediately on any erro
 |---|---|---|
 | Android 15 API 35 arm64 emulator, sdk_gphone64_arm64 | com.google.android.webview 124.0.6367.219, [eSpeak](https://f-droid.org/packages/com.reecedunn.espeak/) 1.52.0 (22) | All Android suites above. Offline English progress and cross-client isolation passed. Sample Hindi events below |
 | API 23 | No installed image or attached device | Outstanding. Run with a provider supporting both features. Check the unsupported fallback independently |
-| Physical Google TTS and additional OEM engine | No physical device attached for this revision | Outstanding. The earlier vivo I2220 Android 17 listening result cannot validate this worker or APK |
+| Physical vivo I2220, Android 17 API 37 | com.google.android.webview 159.0.8154.107, com.google.android.tts 210704080 | 31/31 instrumentation reruns and the offline Hindi checklist passed |
+| Additional OEM TTS engine | No second physical engine tested | Outstanding. Repeat the checklist and client-isolation tests |
+
+### Physical Google TTS on 0.1.0
+
+**Passed on vivo I2220 with Android 17 (API 37).** The [sanitized trace](evidence/0.1.0-physical-google-tts.txt) includes installed APK hashes, network checks, event order and Google TTS track timings. Both APKs matched the clean export of `d1032d8`. The phone used its existing speaker route, WebView 159.0.8154.107 and Google TTS `googletts.google-speech-apk_20261123.02_p0.1028560934` (210704080). The engine listed 33 installed local voices, including five Hindi voices.
+
+Before network isolation, all **31 physical instrumentation tests passed** with zero failures or skips. The 20 WebView tests used a controlled engine, nine worker tests used controlled providers and two real Google TTS tests exercised English start/completion and two-client stop isolation. Their method names match the Android cases in the 62-test total, so these runs add no distinct tests.
+
+With approval, temporarily enabled airplane mode over USB ADB. The first preflight still saw a default network and restored connectivity before sample playback. The test then waited for airplane mode on, Wi-Fi off and no active default network before creating a fresh enabled view. Checks during and after speech confirmed the same state. The sample selected `hi-IN-language` (local) for **“अब नीचे पशु देखलो, दस लीटर दूध देने वाली गाय”**.
+
+| Sample action | Page events and Android observations |
+|---|---|
+| Stock and Enable speech | API absent at start in Stock. The same page detected the API at document start when enabled. |
+| Queue two | Queued 1 and 2, then start 1, end 1, start 2, end 2. Google TTS tracks lasted 3.495 s and 3.474 s, separated by 52 ms. |
+| Native Stop then immediate Retry | Item 3 started and was interrupted. Item 4 was canceled before start. Item 5 started and ended. The gap between tracks 3 and 5 was 78 ms. |
+| Home during item 6 with 7 waiting | Item 6 was interrupted and 7 canceled. Voice changes accompanied revocation and resumption. After three seconds away, the same activity returned hot. Neither item restarted during the next five seconds. |
+| Cleanup | Restored airplane mode off, Wi-Fi enabled and an active default network. Verified Google TTS was still the default. Stock restored API absence. Removed the temporary test package and left the 0.1.0 sample installed. |
+
+**Listener confirmation.** The listener heard two clear Hindi readings, heard Stop cut off speech and Retry play, and confirmed that Home stopped playback without replay. The listener report is independent of Android's playback timestamps. Track gaps do not measure tap-to-audio latency. No audio was recorded. Raw screenshots, device identifiers and logs stay outside Git.
+
+To reproduce on an authorized USB test device with user 0 active, use the following from the candidate source. Run the [hardware checklist](#60-second-hardware-check) in the sample, confirming the default engine and checking airplane mode, Wi-Fi and the default network separately. Restore the initial settings and remove only the temporary test runner after the checks.
+
+```sh
+adb devices -l
+adb -d shell settings get secure tts_default_synth
+adb -d shell dumpsys webviewupdate
+adb -d shell dumpsys package com.google.android.tts
+./gradlew :sample:assembleDebug :library:assembleDebugAndroidTest -PrealSpeech
+adb -d install -r --user 0 sample/build/outputs/apk/debug/sample-debug.apk
+adb -d install --user 0 -t library/build/outputs/apk/androidTest/debug/library-debug-androidTest.apk
+for suite in WebViewTest WorkerTest RealSpeechTest; do
+  adb -d shell am instrument -w -r -e class "dev.webview.speech.$suite" dev.webview.speech.test/androidx.test.runner.AndroidJUnitRunner
+done
+adb -d shell am start -W -n dev.webview.sample/.MainActivity
+adb -d shell cmd connectivity airplane-mode
+adb -d shell cmd wifi status
+adb -d shell dumpsys connectivity | grep 'Active default network'
+adb -d shell pm uninstall --user 0 dev.webview.speech.test
+```
+
+### Emulator sample
 
 Installed the 0.1.0 debug APK with `adb install -r sample/build/outputs/apk/debug/sample-debug.apk`. The installed base APK SHA-256 matched the build. Used `adb shell am start -W -n dev.webview.sample/.MainActivity`, input taps, Home, a hot activity return and visible event history. Airplane mode was enabled on this disposable emulator, Wi-Fi disabled, with no active default network. The emulator ran without host audio. These observations establish callbacks and UI behavior only.
 
@@ -89,11 +132,11 @@ A separate clean build with `WVS_GROUP=org.example.dryrun` and fixture developer
 | Gate | Shortest remaining action |
 |---|---|
 | Local code review | GO. Review the changes and [integration migration](../README.md#migration-for-back-and-forward) |
-| Exact candidate CI | Authorize a feature branch push and require a green [Verify run](https://github.com/libinvbabu/webview-speech-synthesis/actions/workflows/verify.yml) on that SHA |
-| Minimum platform and physical validation | Run the checklist below on API 23, Google TTS hardware and an additional OEM engine. Check audible cancellation, Hindi, latency and two-client isolation |
+| Candidate CI | Both runs passed on d1032d8. Recheck the exact revision before release |
+| Minimum platform and additional engine | Run the checklist on API 23 and a further physical OEM engine. Verify audible cancellation, Hindi and client isolation |
 | Central publication | HOLD. Verify publisher namespace and public developer identity, retest those coordinates, then obtain separate signing, Portal validation and release approval per [release checklist](release.md) |
 
-A service blocked inside a call can delay silence and cleanup, and eight stuck bindings exhaust capacity. The approval and origin rules still require correct host callbacks. TalkBack, a confirmed back-forward cache hit and physical output on this candidate remain unverified. Roll back by closing the handle and creating a fresh stock WebView.
+A service blocked inside a call can delay silence and cleanup, and eight stuck bindings exhaust capacity. The approval and origin rules still require correct host callbacks. TalkBack, a confirmed back-forward cache hit and performance across devices remain unverified. Roll back by closing the handle and creating a fresh stock WebView.
 
 ## 60-second hardware check
 
