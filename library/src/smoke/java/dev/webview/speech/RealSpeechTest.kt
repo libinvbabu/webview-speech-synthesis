@@ -17,7 +17,9 @@ import java.util.concurrent.CopyOnWriteArrayList
 class RealSpeechTest {
     @Test fun stoppingOneClientDoesNotCancelTheOther() {
         val ready = CountDownLatch(2)
+        val failures = CopyOnWriteArrayList<String>()
         val firstStarted = CountDownLatch(1)
+        val secondAccepted = CountDownLatch(1)
         val secondEnded = CountDownLatch(1)
         val voices = arrayOfNulls<Choice>(2)
         val events = List(2) { CopyOnWriteArrayList<Progress>() }
@@ -42,14 +44,24 @@ class RealSpeechTest {
                 assertTrue(ready.await(15, TimeUnit.SECONDS))
                 host.onActivity {
                     val long = phrase.copy(text = "Testing cancellation. ".repeat(10))
-                    assertNull(engines[0].speak("1", long, requireNotNull(voices[0])))
+                    engines[0].speak("1", long, requireNotNull(voices[0])) { error ->
+                        if (error != null) { failures += error; firstStarted.countDown() }
+                    }
                 }
                 assertTrue(firstStarted.await(15, TimeUnit.SECONDS))
+                assertTrue(failures.toString(), failures.isEmpty())
                 host.onActivity {
-                    assertNull(engines[1].speak("1", phrase, requireNotNull(voices[1])))
-                    engines[0].stop()
+                    engines[1].speak("1", phrase, requireNotNull(voices[1])) { error ->
+                        if (error != null) failures += error
+                        // Exercise isolation only after the second request reached the service.
+                        engines[0].stop()
+                        secondAccepted.countDown()
+                    }
                 }
+                assertTrue(secondAccepted.await(15, TimeUnit.SECONDS))
+                assertTrue(failures.toString(), failures.isEmpty())
                 assertTrue(secondEnded.await(30, TimeUnit.SECONDS))
+                assertTrue(failures.toString(), failures.isEmpty())
                 assertFalse(Progress.DONE in events[0])
                 assertEquals(listOf(Progress.START, Progress.DONE), events[1])
             } finally {
@@ -72,9 +84,13 @@ class RealSpeechTest {
                     Log.i("SpeechSmoke", "Installed local languages $langs, limit $max")
                     val request = Request("1", "The morning train crosses the river at sunrise.", "en-US")
                     val voice = local.resolve(request)
-                    failure = if (voice == null) "Missing offline English" else engine.speak("1", request, voice)
-                    Log.i("SpeechSmoke", "Request accepted ${failure == null}")
-                    if (failure != null) done.countDown()
+                    if (voice == null) {
+                        failure = "Missing offline English"
+                        done.countDown()
+                    } else engine.speak("1", request, voice) {
+                        failure = it
+                        if (it != null) done.countDown()
+                    }
                 }, { _, progress ->
                     Log.i("SpeechSmoke", progress.name)
                     trace += progress

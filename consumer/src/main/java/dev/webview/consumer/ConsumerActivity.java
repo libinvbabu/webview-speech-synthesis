@@ -38,6 +38,13 @@ public final class ConsumerActivity extends Activity {
             "<p>Local consumer</p>", "text/html", "UTF-8", null);
     }
 
+    public void navigateBack() {
+        if (view != null && view.canGoBack()) {
+            if (speech != null) speech.stop();
+            view.goBack();
+        }
+    }
+
     public void approveInForeground() {
         if (speech != null) speech.setForeground(true);
     }

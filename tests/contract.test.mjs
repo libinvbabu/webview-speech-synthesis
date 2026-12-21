@@ -187,3 +187,32 @@ test('page restoration starts a fresh identity', () => {
   send('hello', { active:true, doc });
   assert.equal(messages.at(-1).op, 'speak');
 });
+
+test('native pre-hello stop clears the unacknowledged batch before a reentrant replacement', async () => {
+  const { s, utter, send, messages, trace } = harness({ auto: false });
+  const first = utter('old');
+  first.onerror = () => s.speak(utter('new'));
+  s.speak(first);
+  s.speak(utter('ambiguous'));
+  send('hello', { active:true, discardPending:true });
+  assert.equal(s.pending, false);
+  assert.equal(messages.length, 1);
+  await tick();
+  assert.deepEqual(trace.map(t => t[1]), ['canceled', 'canceled']);
+  assert.equal(messages.at(-1).text, 'new');
+  send('hello', { active:true, discardPending:true });
+  send('end', { id:'1' });
+  send('start', { id:'3' }); send('end', { id:'3' });
+  assert.deepEqual(trace.map(t => t[1]), ['canceled','canceled','start','end']);
+  assert.equal(s.pending || s.speaking, false);
+});
+
+test('page cancel before hello leaves later calls alone', async () => {
+  const { s, utter, send, messages, trace } = harness({ auto:false });
+  s.speak(utter('old')); s.cancel(); s.speak(utter('fresh'));
+  send('hello', { active:true });
+  await tick();
+  assert.deepEqual(messages.map(m => m.op), ['hello','speak']);
+  assert.equal(messages.at(-1).text, 'fresh');
+  assert.deepEqual(trace.map(t => t[1]), ['canceled']);
+});

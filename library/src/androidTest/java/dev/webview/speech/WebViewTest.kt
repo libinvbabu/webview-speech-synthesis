@@ -4,6 +4,7 @@ import android.app.Activity
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.MotionEvent
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -61,9 +62,9 @@ private class Probe : Engine {
         emit = progress
     }
     fun initialize() = ready(listOf(Choice("urn:android-tts:en", "English", "en-US", true, true)), 4000)
-    override fun speak(nativeId: String, request: Request, choice: Choice): String? {
+    override fun speak(nativeId: String, request: Request, choice: Choice, submitted: (String?) -> Unit) {
         calls += nativeId to request
-        return null
+        submitted(null)
     }
     override fun stop() { stops++ }
     override fun close() { closed = true }
@@ -75,6 +76,7 @@ class WebViewTest {
     private val engines = CopyOnWriteArrayList<Probe>()
     private val rules = setOf(SITE)
     private class Page(val view: WebView, val handle: WebViewSpeechSynthesis.Handle) {
+        @Volatile var holdCommit = false
         @Volatile var commits = 0
         @Volatile var lost = false
     }
@@ -83,7 +85,9 @@ class WebViewTest {
     @After fun tearDown() { host.close() }
     private fun ui(block: (TestHost) -> Unit) { host.onActivity { block(it) } }
 
-    private fun open(url: String = SITE, approve: Boolean = true, preload: String? = null): Page {
+    private fun open(
+        url: String = SITE, approve: Boolean = true, preload: String? = null, holdCommit: Boolean = false
+    ): Page {
         lateinit var page: Page
         ui { activity ->
             val view = WebView(activity)
@@ -96,7 +100,7 @@ class WebViewTest {
             }
             assertEquals(WebViewSpeechSynthesis.Status.INSTALLED, result.status)
             val handle = result.handle!!
-            page = Page(view, handle)
+            page = Page(view, handle).also { it.holdCommit = holdCommit }
             activity.cleanup += {
                 if (!page.lost) {
                     handle.close()
@@ -120,7 +124,7 @@ class WebViewTest {
                 }
                 override fun onPageStarted(view: WebView, url: String?, icon: Bitmap?) = handle.onPageStarted()
                 override fun onPageCommitVisible(view: WebView, url: String?) {
-                    handle.onPageCommitVisible()
+                    if (!page.holdCommit) handle.onPageCommitVisible()
                     page.commits++
                 }
                 override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -317,6 +321,89 @@ class WebViewTest {
         assertEquals(1, active.calls.size)
     }
 
+    // Chromium can skip entries created without user activation during native Back.
+    private fun activate(page: Page) {
+        js(page, "window.tapped=false; addEventListener('click',()=>{tapped=true},{once:true})")
+        ui {
+            val time = SystemClock.uptimeMillis()
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event = MotionEvent.obtain(time, time, action, 50f, 50f, 0)
+                page.view.dispatchTouchEvent(event)
+                event.recycle()
+            }
+        }
+        waitFor("user activation") { js(page, "window.tapped") == "true" }
+    }
+
+    @Test fun sameDocumentBackForwardFragmentAndNoOpKeepSpeech() {
+        val page = open()
+        val probe = ready(page)
+        activate(page)
+        js(page, """
+            window.survivor = speechSynthesis;
+            window.moves = 0;
+            addEventListener('popstate', () => moves++);
+            history.pushState({}, '', '/one');
+            history.replaceState({}, '', '/edited');
+            history.pushState({}, '', '/two');
+            say('old'); say('waiting')
+        """)
+        waitFor("first") { probe.calls.size == 1 }
+        ui { probe.emit("1", Progress.START) }
+        waitFor("started") { js(page, "speechSynthesis.speaking") == "true" }
+
+        fun traverse(back: Boolean, target: String, n: Int) {
+            waitFor("native history for $target") {
+                var canMove = false
+                ui { canMove = if (back) page.view.canGoBack() else page.view.canGoForward() }
+                canMove
+            }
+            ui {
+                page.handle.stop()
+                if (back) page.view.goBack() else page.view.goForward()
+            }
+            waitFor(target) { js(page, "location.pathname+location.hash") == "\"$target\"" }
+            assertEquals("true", js(page, "window.survivor===speechSynthesis && moves >= $n"))
+        }
+        fun verifyFresh(n: Int) {
+            assertEquals("1", js(page, "speechSynthesis.getVoices().length"))
+            js(page, "say('fresh$n')")
+            waitFor("fresh $n") { probe.calls.size == n + 1 }
+            assertEquals("fresh$n", probe.calls.last().second.text)
+            ui {
+                val id = probe.calls.last().first
+                probe.emit(id, Progress.START)
+                probe.emit(id, Progress.DONE)
+                probe.emit(id, Progress.DONE)
+            }
+            val expected = "start,interrupted,canceled" + ",start,end".repeat(n)
+            waitFor("single completion $n") { js(page, "trace.join()") == "\"$expected\"" }
+        }
+        traverse(true, "/edited", 1)
+        ui { probe.emit("1", Progress.DONE) }
+        waitFor("old retired") { js(page, "trace.join()") == "\"start,interrupted,canceled\"" }
+        assertEquals(1, probe.stops)
+        verifyFresh(1)
+        traverse(false, "/two", 2)
+        verifyFresh(2)
+        activate(page)
+        js(page, "location.hash='part'")
+        waitFor("fragment") { js(page, "location.hash") == "\"#part\"" }
+        traverse(true, "/two", 3)
+        verifyFresh(3)
+        traverse(false, "/two#part", 4)
+        verifyFresh(4)
+        ui {
+            assertFalse(page.view.canGoForward())
+            page.handle.stop()
+            page.view.goForward()
+        }
+        assertEquals("true", js(page, "window.survivor===speechSynthesis"))
+        verifyFresh(5)
+        assertFalse(probe.closed)
+        assertEquals(1, engines.size)
+    }
+
     @Test fun backNavigationReestablishesSpeechWithoutReplayingOldWork() {
         val page = open()
         val first = ready(page)
@@ -329,7 +416,7 @@ class WebViewTest {
         val second = ready(page, 1)
         ui {
             assertTrue(page.view.canGoBack())
-            page.handle.onPageStarted()
+            page.handle.stop()
             page.view.goBack()
         }
         val restored = ready(page, 2)
@@ -355,6 +442,85 @@ class WebViewTest {
         assertEquals(1, probe.stops)
         assertEquals(1, probe.calls.size)
         assertEquals(1, engines.size)
+    }
+
+    private fun heldQueue(replace: Boolean = false): Page {
+        val page = open(holdCommit = true)
+        js(page, """
+            const a = new SpeechSynthesisUtterance('first');
+            a.onerror = e => { trace.push('first:'+e.error); if ($replace) say('replacement'); };
+            speechSynthesis.speak(a);
+            say('second')
+        """)
+        assertEquals("true", js(page, "speechSynthesis.pending && !speechSynthesis.speaking"))
+        assertTrue(engines.isEmpty())
+        return page
+    }
+
+    private fun finishOnlyFresh(page: Page, probe: Probe, text: String, prefix: String) {
+        waitFor("fresh submission") { probe.calls.isNotEmpty() }
+        val (id, request) = probe.calls.single()
+        assertEquals(text, request.text)
+        ui { probe.emit(id, Progress.START); probe.emit(id, Progress.DONE); probe.emit(id, Progress.ERROR) }
+        waitFor("fresh completed once") {
+            js(page, "trace.join()") == "\"$prefix,start,end\"" &&
+                js(page, "speechSynthesis.pending || speechSynthesis.speaking") == "false"
+        }
+        assertEquals(1, probe.calls.size)
+    }
+
+    @Test fun stopBeforeHelloCancelsBothAndAllowsFreshSpeech() {
+        val page = heldQueue()
+        ui { page.handle.stop(); page.handle.stop(); page.handle.onPageCommitVisible() }
+        val probe = ready(page)
+        waitFor("first hello processed") { probe.calls.isNotEmpty() || js(page, "trace.length") == "2" }
+        assertEquals("submissions before fresh request", 0, probe.calls.size)
+        assertEquals("\"first:canceled,canceled\"", js(page, "trace.join()"))
+        assertEquals("false", js(page, "speechSynthesis.pending || speechSynthesis.speaking"))
+        js(page, "say('fresh')")
+        finishOnlyFresh(page, probe, "fresh", "first:canceled,canceled")
+    }
+
+    @Test fun revokeAndResumeBeforeHelloRetiresBatchBeforeErrorHandler() {
+        val page = heldQueue(replace = true)
+        ui { page.handle.setForeground(false); page.handle.setForeground(true) }
+        // Even a call made between native cancellation and the first ack is part of that batch.
+        js(page, "say('ambiguous')")
+        ui { page.handle.onPageCommitVisible() }
+        finishOnlyFresh(page, ready(page), "replacement", "first:canceled,canceled,canceled")
+    }
+
+    @Test fun delayedHelloAndPageCancelHaveIndependentBoundaries() {
+        val page = heldQueue()
+        js(page, "speechSynthesis.cancel(); say('kept')")
+        ui { page.handle.onPageCommitVisible() }
+        finishOnlyFresh(page, ready(page), "kept", "first:canceled,canceled")
+    }
+
+    @Test fun preHelloStopExpiresOnDocumentChange() {
+        val page = heldQueue()
+        ui {
+            page.handle.stop()
+            // Also hold the next commit so its first request precedes hello.
+            page.view.loadUrl("$SITE/new")
+        }
+        waitFor("new document") { page.commits == 2 }
+        js(page, "say('new')")
+        ui { page.handle.onPageCommitVisible() }
+        val probe = ready(page)
+        waitFor("new submission") { probe.calls.isNotEmpty() }
+        assertEquals("new", probe.calls.single().second.text)
+    }
+
+    @Test fun stopWhileInitializingDoesNotDispatchOldWork() {
+        val page = open()
+        val probe = engine()
+        js(page, "say(); say()")
+        ui { page.handle.stop() }
+        waitFor("both canceled") { js(page, "trace.join()") == "\"canceled,canceled\"" }
+        ui { probe.initialize() }
+        js(page, "say('fresh')")
+        finishOnlyFresh(page, probe, "fresh", "canceled,canceled")
     }
 
     @Test fun foregroundRevocationDuringInitialization() {

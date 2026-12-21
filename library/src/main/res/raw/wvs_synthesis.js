@@ -157,7 +157,9 @@
     if ((msg.type === 'hello' && !token) ||
         (msg.type === 'reset' && token && msg.previous === token)) {
       clearTimeout(retry);
-      if (token) clear(false);
+      // Before the first handshake there is no shared sequence boundary.
+      // Drop the whole unacknowledged batch before any callback or pump.
+      if (token || msg.discardPending === true) clear(false);
       token = msg.token;
       active = msg.active;
       if (!active) update([]);

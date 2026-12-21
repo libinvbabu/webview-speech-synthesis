@@ -15,5 +15,6 @@ android {
     }
 }
 dependencies {
-    implementation("local.example:webview-speech-synthesis:0.1.0-local")
+    val speechGroup = providers.environmentVariable("WVS_GROUP").orElse("local.example").get()
+    implementation("$speechGroup:webview-speech-synthesis:${libs.versions.speech.get()}")
 }

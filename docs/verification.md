@@ -1,115 +1,152 @@
-# Verification report
+# 0.1.0 candidate verification
 
-**Tested on a physical Android 17 phone and Android 15 emulators. Unreleased.** This report covers the local validation run on 2026-12-21 UTC. See [GitHub Actions](https://github.com/libinvbabu/webview-speech-synthesis/actions/workflows/verify.yml) for hosted results by commit. Binary outputs and raw logs stay in ignored build directories.
+**GO for code review. HOLD for public distribution.** The 0.1.0 candidate passed [physical Google TTS validation](#physical-google-tts-on-010), including listener-confirmed offline Hindi. API 23, an additional OEM engine and release authorization remain open. [Individual test results](evidence/0.1.0-tests.txt) · [Checksums and artifact paths](evidence/0.1.0-SHA256SUMS) · [Release procedure](release.md)
 
-## Physical device · Google TTS
+## Scope and baseline
 
-**Passed on vivo I2220, Android 17 (API 37)** over USB ADB. System WebView was `com.google.android.webview` 159.0.8154.107. The existing default speech engine was `com.google.android.tts` version `googletts.google-speech-apk_20261123.02_p0.1028560934` (210704080). The phone reported speaker output. The engine advertised 33 installed local voices across en-GB (7), en-IN (5), en-US (10), hi-IN (5), ml-IN (3) and ta-IN (3). The sample selected `hi-IN-language` with localService true. No change to engine, voice data or media volume.
+Tested 2026-12-21 UTC on [candidate d1032d8](https://github.com/libinvbabu/webview-speech-synthesis/commit/d1032d809c47b5a1a6f5edd40bc3a9b8aab4fce2) from `fix/0.1.0-speech-lifecycle`. Both [push CI](https://github.com/libinvbabu/webview-speech-synthesis/actions/runs/50904377105) and [PR CI](https://github.com/libinvbabu/webview-speech-synthesis/actions/runs/50904445231) passed. See [PR #1](https://github.com/libinvbabu/webview-speech-synthesis/pull/1) for checks on subsequent revisions.
 
-The sample used **“अब नीचे पशु देखलो, दस लीटर दूध देने वाली गाय”**. The listener at the phone confirmed hearing the complete Hindi sentence twice clearly during the offline repeat. Android's playback records and the sample's event log provide separate evidence. [Sanitized device traces and test results](evidence/physical-google-tts.txt)
+Remote main and the clean starting tree were both `3c5df6cfeef1f7d192ac669d013717316f22be23`. Initial `node --test tests/*.mjs` passed 11/11 and `./gradlew --offline :library:testDebugUnitTest --rerun-tasks` passed 17/17. No baseline suite failures. The [earlier physical run](verification-3c5df6c.md) covers only that preview.
 
-| Check | Observed result |
+Used OpenJDK 17.0.19, Gradle 8.13, SDK 36, build tools 35.0.0, Node 22.22.3, Python 3.9.6 and ADB 37.0.0. The initial run used an isolated Android 15 emulator. A subsequent USB run on Android 17 used the same sample APK.
+
+## Regression evidence
+
+### 1. Same-document history · 24b989b
+
+The former preemptive `onPageStarted()` sent close, discarded the proxy and cleared the visible commit. A pushState entry retained the exact JS object. There was no replacement injection. Chromium first skipped entries created without activation, so the fixture now dispatches an Android tap and waits for a page click and native history availability. With the previous host sequence, Back reached the replaceState target and the voice count was **0 instead of 1**.
+
+The [host contract](../library/src/main/java/dev/webview/speech/WebViewSpeechSynthesis.kt), [Kotlin and Java examples](../README.md#migration-for-back-and-forward), [sample](../sample/src/main/java/dev/webview/sample/MainActivity.kt) and [Java consumer](../consumer/src/main/java/dev/webview/consumer/ConsumerActivity.java) reserve permanent invalidation for document changes. Use `stop()` before a possible same-document traversal. No website changes or new grants. In [WebViewTest](../library/src/androidTest/java/dev/webview/speech/WebViewTest.kt), `sameDocumentBackForwardFragmentAndNoOpKeepSpeech` now preserves the voice snapshot and JS identity, retires the old queue, ignores a late completion and verifies a single start and end for each of five fresh requests. Real document Back, reload, denied pages and renderer loss also passed.
+
+### 2. Native Stop before hello · 127d0aa
+
+With the test host withholding visible commit, the page had two pending items but no native proxy. The old reset returned early. On release, `stopBeforeHelloCancelsBothAndAllowsFreshSpeech` saw **one stale submission instead of zero**. `revokeAndResumeBeforeHelloRetiresBatchBeforeErrorHandler` submitted the first old item instead of the replacement. Three control cases passed. The new [Node contract](../tests/contract.test.mjs) also failed against the old resource.
+
+[Bridge](../library/src/main/java/dev/webview/speech/WebViewSpeechSynthesis.kt) now carries a document-scoped discard decision to hello. The [bundled JS](../library/src/main/res/raw/wvs_synthesis.js) retires the batch before pumping. Both failures are fixed. The repeated Stop case produced zero stale submissions, two canceled errors, an empty queue and one successful fresh request. `delayedHelloAndPageCancelHaveIndependentBoundaries`, `preHelloStopExpiresOnDocumentChange` and `stopWhileInitializingDoesNotDispatchOldWork` passed. See the [conservative cancellation rule](compatibility.md#cancellation-boundary).
+
+### 3. Blocking provider calls · 8181ee5 and ede461b
+
+To measure the original call path, the synchronous provider code was first extracted behind a test seam without changing its scheduling. The real Android looper probe `everyProviderOperationRunsOffMain` then recorded **create, discover, configure, speak, stop and shutdown on main**. This demonstrates exposure to blocking calls. No ANR was reported or induced.
+
+[AndroidEngine](../library/src/main/java/dev/webview/speech/AndroidEngine.kt) now serializes service calls off main. [Speech](../library/src/main/java/dev/webview/speech/Speech.kt) checks asynchronous results against the binding and request. The same probe recorded zero provider operations on main. [WorkerTest](../library/src/androidTest/java/dev/webview/speech/WorkerTest.kt) exercises blocked constructor, discovery, configuration, submission, stop and shutdown with latches, UI sentinels and manually fired deadlines. It verifies bounded capacity and cleanup, 100 rapid replacements, timeout recovery and concurrent clients. [SpeechTest](../library/src/test/java/dev/webview/speech/SpeechTest.kt) rejects late submission failures. WebViewTest and [RealSpeechTest](../library/src/smoke/java/dev/webview/speech/RealSpeechTest.kt) exercise the revised contract. The second real client must reach the service before stopping the first.
+
+## Final gates
+
+| Suite or inspection | Passed | Failed | Skipped |
+|---|---:|---:|---:|
+| Node contract | 13 | 0 | 0 |
+| JVM debug | 18 | 0 | 0 |
+| JVM release, same 18 cases | 18 | 0 | 0 |
+| Real WebView with controlled engine | 20 | 0 | 0 |
+| Android worker with controlled provider | 9 | 0 | 0 |
+| Opt-in eSpeak tests | 2 | 0 | 0 |
+| **Distinct tests** | **62** | **0** | **0** |
+| Three extra runs of 17 race and lifecycle cases | 51 | 0 | 0 |
+
+Both variants passed lint with zero errors. Each library variant had seven version update warnings. The sample had none. Release AAR, sample APK, Maven ZIP and independent clean Java R8 build succeeded. Both merged app manifests had only the TTS service query and zero permissions. The minified consumer resolved `local.example:webview-speech-synthesis:0.1.0` exclusively from the local repository with WebKit 1.14.0 and Kotlin stdlib 2.2.21.
+
+From the repository root, with the isolated emulator selected via ANDROID_SERIAL, the commands were
+
+```sh
+node --test tests/*.mjs
+./gradlew --offline :library:testDebugUnitTest :library:testReleaseUnitTest :library:lint :sample:lint :library:lintRelease :sample:lintRelease
+./gradlew --offline :library:assembleRelease :sample:assembleDebug bundleLocalRepository
+./gradlew --offline -p consumer clean assembleRelease
+./gradlew --offline -p consumer :dependencies --configuration releaseRuntimeClasspath
+python3 tests/artifacts.py
+./gradlew --offline :library:connectedDebugAndroidTest
+./gradlew --offline :library:connectedDebugAndroidTest -PrealSpeech -Pandroid.testInstrumentationRunnerArguments.class=dev.webview.speech.RealSpeechTest
+git diff --check
+```
+
+The repeated subset ran three consecutive times, failing immediately on any error.
+
+```sh
+./gradlew --offline :library:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.webview.speech.WorkerTest,dev.webview.speech.WebViewTest#sameDocumentBackForwardFragmentAndNoOpKeepSpeech,dev.webview.speech.WebViewTest#stopBeforeHelloCancelsBothAndAllowsFreshSpeech,dev.webview.speech.WebViewTest#revokeAndResumeBeforeHelloRetiresBatchBeforeErrorHandler,dev.webview.speech.WebViewTest#delayedHelloAndPageCancelHaveIndependentBoundaries,dev.webview.speech.WebViewTest#preHelloStopExpiresOnDocumentChange,dev.webview.speech.WebViewTest#stopWhileInitializingDoesNotDispatchOldWork,dev.webview.speech.WebViewTest#foregroundRevocationDuringInitialization,dev.webview.speech.WebViewTest#sameOriginReloadRejectsOldCommandsAndCallbacks
+```
+
+## Device matrix and sample
+
+| Device | Provider and engine | Evidence |
+|---|---|---|
+| Android 15 API 35 arm64 emulator, sdk_gphone64_arm64 | com.google.android.webview 124.0.6367.219, [eSpeak](https://f-droid.org/packages/com.reecedunn.espeak/) 1.52.0 (22) | All Android suites above. Offline English progress and cross-client isolation passed. Sample Hindi events below |
+| API 23 | No installed image or attached device | Outstanding. Run with a provider supporting both features. Check the unsupported fallback independently |
+| Physical vivo I2220, Android 17 API 37 | com.google.android.webview 159.0.8154.107, com.google.android.tts 210704080 | 31/31 instrumentation reruns and the offline Hindi checklist passed |
+| Additional OEM TTS engine | No second physical engine tested | Outstanding. Repeat the checklist and client-isolation tests |
+
+### Physical Google TTS on 0.1.0
+
+**Passed on vivo I2220 with Android 17 (API 37).** The [sanitized trace](evidence/0.1.0-physical-google-tts.txt) includes installed APK hashes, network checks, event order and Google TTS track timings. Both APKs matched the clean export of `d1032d8`. The phone used its existing speaker route, WebView 159.0.8154.107 and Google TTS `googletts.google-speech-apk_20261123.02_p0.1028560934` (210704080). The engine listed 33 installed local voices, including five Hindi voices.
+
+Before network isolation, all **31 physical instrumentation tests passed** with zero failures or skips. The 20 WebView tests used a controlled engine, nine worker tests used controlled providers and two real Google TTS tests exercised English start/completion and two-client stop isolation. Their method names match the Android cases in the 62-test total, so these runs add no distinct tests.
+
+With approval, temporarily enabled airplane mode over USB ADB. The first preflight still saw a default network and restored connectivity before sample playback. The test then waited for airplane mode on, Wi-Fi off and no active default network before creating a fresh enabled view. Checks during and after speech confirmed the same state. The sample selected `hi-IN-language` (local) for **“अब नीचे पशु देखलो, दस लीटर दूध देने वाली गाय”**.
+
+| Sample action | Page events and Android observations |
 |---|---|
-| Stock and enabled | Stock reported API absent at start. Enable speech loaded the same asset in a fresh view, detected the API at document start and listed five Hindi voices. Returning to Stock restored API absence. |
-| FIFO | Queue two logged queued 1, queued 2, start 1, end 1, start 2, end 2. The offline repeat in a fresh view produced the same order. |
-| Native Stop | After start 3, Stop produced interrupted 3 and canceled 4. No start for 4. |
-| Background and resume | Sent Home during item 5 with 6 waiting. Reopened the same activity after five seconds. The voice list changed on revocation and again on resume. Item 5 was interrupted, 6 canceled. Neither restarted during the four-second observation window or before the next tap. |
-| Page Cancel and retry | Cancel during 7 produced interrupted 7 and canceled 8. Retry about 200 ms later produced queued 9, start 9, end 9. |
-| Offline output | Airplane mode was enabled temporarily. Wi-Fi was off and Android reported no active default network before, during and after both tracks. The two Google TTS AudioTracks ran for 3.537 s and 3.471 s, separated by 126 ms. Both ended before connectivity was restored. |
-| Cleanup | Confirmed airplane mode off, Wi-Fi enabled and an active default network again. Removed the temporary test runner. The debug sample remains installed. |
+| Stock and Enable speech | API absent at start in Stock. The same page detected the API at document start when enabled. |
+| Queue two | Queued 1 and 2, then start 1, end 1, start 2, end 2. Google TTS tracks lasted 3.495 s and 3.474 s, separated by 52 ms. |
+| Native Stop then immediate Retry | Item 3 started and was interrupted. Item 4 was canceled before start. Item 5 started and ended. The gap between tracks 3 and 5 was 78 ms. |
+| Home during item 6 with 7 waiting | Item 6 was interrupted and 7 canceled. Voice changes accompanied revocation and resumption. After three seconds away, the same activity returned hot. Neither item restarted during the next five seconds. |
+| Cleanup | Restored airplane mode off, Wi-Fi enabled and an active default network. Verified Google TTS was still the default. Stock restored API absence. Removed the temporary test package and left the 0.1.0 sample installed. |
 
-### Physical instrumentation and reproduction
+**Listener confirmation.** The listener heard two clear Hindi readings, heard Stop cut off speech and Retry play, and confirmed that Home stopped playback without replay. The listener report is independent of Android's playback timestamps. Track gaps do not measure tap-to-audio latency. No audio was recorded. Raw screenshots, device identifiers and logs stay outside Git.
 
-The first instrumentation APK inherited target SDK 23 and Android rejected it with `INSTALL_FAILED_DEPRECATED_SDK_VERSION`. Setting `testOptions.targetSdk = 36` in the [library build](../library/build.gradle.kts) fixed installation without bypassing Android's checks. The release AAR and sample APK SHA-256 values below remained unchanged.
+To reproduce on an authorized USB test device with user 0 active, use the following from the candidate source. Run the [hardware checklist](#60-second-hardware-check) in the sample, confirming the default engine and checking airplane mode, Wi-Fi and the default network separately. Restore the initial settings and remove only the temporary test runner after the checks.
 
 ```sh
 adb devices -l
 adb -d shell settings get secure tts_default_synth
 adb -d shell dumpsys webviewupdate
 adb -d shell dumpsys package com.google.android.tts
-./gradlew :sample:assembleDebug :library:assembleDebugAndroidTest -PrealSpeech :library:assembleRelease
-adb -d install --user 0 sample/build/outputs/apk/debug/sample-debug.apk
-adb -d shell am start -W -n dev.webview.sample/.MainActivity
+./gradlew :sample:assembleDebug :library:assembleDebugAndroidTest -PrealSpeech
+adb -d install -r --user 0 sample/build/outputs/apk/debug/sample-debug.apk
 adb -d install --user 0 -t library/build/outputs/apk/androidTest/debug/library-debug-androidTest.apk
-adb -d shell am instrument -w -r -e class dev.webview.speech.RealSpeechTest dev.webview.speech.test/androidx.test.runner.AndroidJUnitRunner
-adb -d shell am instrument -w -r -e class dev.webview.speech.WebViewTest dev.webview.speech.test/androidx.test.runner.AndroidJUnitRunner
+for suite in WebViewTest WorkerTest RealSpeechTest; do
+  adb -d shell am instrument -w -r -e class "dev.webview.speech.$suite" dev.webview.speech.test/androidx.test.runner.AndroidJUnitRunner
+done
+adb -d shell am start -W -n dev.webview.sample/.MainActivity
+adb -d shell cmd connectivity airplane-mode
+adb -d shell cmd wifi status
+adb -d shell dumpsys connectivity | grep 'Active default network'
 adb -d shell pm uninstall --user 0 dev.webview.speech.test
 ```
 
-On this phone user 0 was the active user. The physical run passed **2/2 real Google TTS tests** (English start/completion and two-client stop isolation) and **14/14 WebView tests** with a controlled engine, including same-origin reload, history back, foreground revocation, renderer termination and activity recreation. These 16 are reruns of cases in the 44-test total below. The Hindi, lifecycle and cancellation checks in the table exercised the actual sample and Google TTS. Only the final Hindi queue repeat was isolated from the network. The earlier native smoke tests used local voices with connectivity available.
+### Emulator sample
 
-Observed the sample via ADB taps and its visible event list. The lifecycle run used `adb -d shell input keyevent KEYCODE_HOME` and `am start -W`, which reported a hot return to the existing activity. With explicit approval for this run, used `cmd connectivity airplane-mode enable` and restored the initial disabled state in a shell exit trap. Checked `cmd wifi status` and `dumpsys connectivity`. Filtered `dumpsys audio` to Google TTS speech track start and stop times. No phone audio was recorded. Local evidence is under `build/evidence/physical-*`. Private phone screenshots and raw logs are excluded from the handoff archive.
+Installed the 0.1.0 debug APK with `adb install -r sample/build/outputs/apk/debug/sample-debug.apk`. The installed base APK SHA-256 matched the build. Used `adb shell am start -W -n dev.webview.sample/.MainActivity`, input taps, Home, a hot activity return and visible event history. Airplane mode was enabled on this disposable emulator, Wi-Fi disabled, with no active default network. The emulator ran without host audio. These observations establish callbacks and UI behavior only.
 
-## Baseline and scope
+* Stock reported API absent. Enable speech detected it at document start. The sample selected the one local Hindi voice, `hi`, for “अब नीचे पशु देखलो, दस लीटर दूध देने वाली गाय”.
+* Queue two produced queued 1, queued 2, start 1, end 1, start 2, end 2.
+* Native Stop after start 3 produced interrupted 3 and canceled 4. Immediate Retry queued 5, then start 5 and end 5.
+* Home after start 6 produced interrupted 6 and canceled 7. Voice changes surrounded revocation and resume. No replay during the five-second post-return observation. Stock restored API absence.
 
-The repository started empty with no baseline tests. Local builds used OpenJDK 17.0.19, Android SDK platform 36, build tools 35.0.0, adb 37.0.0 and Node 22.22.3. Emulator runs used an API 35 image in a read-only AVD and a separate temporary factory AVD.
+Raw logs and screenshots remain local under `build/rc/`. See `fifo.png`, `native-stop-retry.png`, `resume.png` and `rollback.png`. No claim about audible output, pronunciation or physical stop latency.
 
-## Project map
+## Artifacts and release decision
 
-* [Native sources](../library/src/main/java/dev/webview/speech/WebViewSpeechSynthesis.kt) and [bundled JavaScript](../library/src/main/res/raw/wvs_synthesis.js) implement the library.
-* [Sample host](../sample/src/main/java/dev/webview/sample/MainActivity.kt) and [standalone page](../sample/src/main/assets/index.html) demonstrate integration and rollback.
-* [JVM](../library/src/test/java/dev/webview/speech/SpeechTest.kt), [Node](../tests/contract.test.mjs), [WebView](../library/src/androidTest/java/dev/webview/speech/WebViewTest.kt) and [real TTS](../library/src/smoke/java/dev/webview/speech/RealSpeechTest.kt) cover behavior. [Package checks](../tests/artifacts.py) exercise the [Java consumer](../consumer/build.gradle.kts).
-* [CI](../.github/workflows/verify.yml), [library publication](../library/build.gradle.kts), [release notes](../CHANGELOG.md) and [security](../SECURITY.md) accompany the project.
+The [SHA-256 manifest](evidence/0.1.0-SHA256SUMS) identifies the local run including the 63,221-byte AAR. Rebuilds may differ with debug certificates or generated documentation. The verifier matched both AARs, inspected POM dependencies and module file hashes, source files, API docs, JS, HTML and all 20 archive checksums. An older local publication remained in the build tree during testing and was excluded from the candidate ZIP.
 
-## Commands and outcomes
+A separate clean build with `WVS_GROUP=org.example.dryrun` and fixture developer metadata also passed clean consumer resolution. An isolated temporary GnuPG home and disposable key exercised `python3 tests/artifacts.py --sign "$WVS_SIGNING_FINGERPRINT"`. Five detached signatures verified locally. The default group with invalid signing input was rejected. No live release key, external staging, upload, tag or release. These checks do not establish Portal acceptance.
 
-The final local checks used the commands below with JDK 17, the Android SDK, the selected emulator serial and plain Gradle console output. [Build instructions](release.md) include setup and repeatable individual gates.
-
-| Command | Observed outcome |
+| Gate | Shortest remaining action |
 |---|---|
-| `node --test tests/*.mjs` | 11 passed, no skips. Uses the actual raw AAR script source. |
-| `./gradlew :library:testDebugUnitTest :library:lint :sample:lint :library:assembleRelease :sample:assembleDebug bundleLocalRepository :library:connectedDebugAndroidTest :sample:installDebug` | Successful. 17 JVM and the initial 12 WebView tests passed, no skips. Installed debug APK. |
-| `./gradlew :library:connectedDebugAndroidTest :library:lint` | Expanded suite passed 14 of 14, including real renderer termination, recreation and history back navigation. |
-| `./gradlew :library:lintRelease :sample:lintRelease :library:testReleaseUnitTest` | Successful. Same 17 JVM cases passed again. Debug and release lint each reported 0 errors, 7 library dependency or tool update notices, no sample warnings. |
-| `./gradlew :library:connectedDebugAndroidTest -PrealSpeech -Pandroid.testInstrumentationRunnerArguments.class=dev.webview.speech.RealSpeechTest` | 2 passed with eSpeak, no skips. Earlier Google engine failures detailed below. |
-| `./gradlew -p consumer clean assembleRelease` | Successful Java-only R8 build with resource shrinking and no custom keep rules. |
-| `./gradlew -p consumer :dependencies --configuration releaseRuntimeClasspath` | Local example coordinates resolved with WebKit 1.14.0 and Kotlin stdlib 2.2.21 and their transitives. |
-| `python3 tests/artifacts.py` | Passed. Maven and standalone AAR identical. Checked POM, sources, API docs, JS in AAR and both APKs, unchanged sample HTML and both merged manifests. |
-| `adb shell am start -n dev.webview.sample/.MainActivity` | Stock, enabled, queue, Stop, delayed speech and rollback observed. |
+| Local code review | GO. Review the changes and [integration migration](../README.md#migration-for-back-and-forward) |
+| Candidate CI | Both runs passed on d1032d8. Recheck the exact revision before release |
+| Minimum platform and additional engine | Run the checklist on API 23 and a further physical OEM engine. Verify audible cancellation, Hindi and client isolation |
+| Central publication | HOLD. Verify publisher namespace and public developer identity, retest those coordinates, then obtain separate signing, Portal validation and release approval per [release checklist](release.md) |
 
-**44 distinct passing checks** across Node, JVM, WebView and the final eSpeak suite. The release JVM rerun is excluded from that total. The initial JVM test compile exposed an internal Kotlin type through a public test class. Making the test class internal fixed compilation. The original engine stall led to a new pre-start timeout and a regression test. The same crashing AVD subsequently showed [synthesis-failed](evidence/engine-timeout.png) instead of staying queued for three minutes.
-
-The raw local result files include `build/evidence/contract.tap`, `jvm.xml`, `webview.xml`, `real-engine.xml` and `consumer-dependencies.txt` under the same directory. Do not publish raw host logs. The [sanitized test list](evidence/results.txt) contains only names and outcomes.
-
-## Emulator and desktop observations
-
-Both emulators ran Android 15, API 35, arm64. System WebView package was `com.google.android.webview`. Real synthesis checks were run in airplane mode. No installed voices were downloaded by the app.
-
-| WebView and engine | Observation |
-|---|---|
-| 149.0.7827.91 · updated Google TTS `googletts.google-speech-apk_20260524.00_p1.931347973` | [Stock](evidence/stock.png) saw no API. [Enabled](evidence/no-hindi.png) detected both globals early. Nine local en-US entries, no Hindi. Hindi returned language-unavailable. Real English submission accepted, then SIGILL in the engine process in libgoogle_speech_sbg_tts_jni.so. Direct native smoke timed out without a terminal callback. Nine deterministic WebView cases passed twice before suite expansion. |
-| 124.0.6367.219 · factory Google TTS `googletts.google-speech-apk_20240319.00_p0.617183227` | No eligible installed local voices. Native smoke failed on the missing English prerequisite. Network fallback remained off. |
-| 124.0.6367.219 · [F-Droid eSpeak 1.52.0 (22)](https://f-droid.org/en/packages/com.reecedunn.espeak/) | Separate offline test engine on the disposable AVD only. After its bundled data initialized, [133 locale entries](evidence/espeak-locales.txt), including hi, en-US and ml. Native English START then DONE. Stopping the first of two clients left the second to START and DONE. Final 14 WebView cases passed using deterministic probes. |
-
-The final APK's first inline script detected the API after native enablement. [Hindi queue](evidence/hindi-queue.png) showed queued 1, queued 2, start 1, end 1, start 2, end 2. [Native Stop](evidence/stop.png) after start 3 produced interrupted 3 and canceled 4. [Delayed Malayalam](evidence/delayed.png) showed queued, start, end. Switching back to [Stock](evidence/rollback.png) restored API absence on the unchanged asset.
-
-The emulator console recorded the two-utterance Hindi run with `adb emu screenrecord start --size 540x1212 --fps 12 --time-limit 24 <output.webm>` and `adb emu screenrecord stop`. The decoded emulator output contains two audible repetitions of “अब नीचे पशु देखलो, दस लीटर दूध देने वाली गाय”. This listening check is separate from the callback assertions. Local files are `build/evidence/hindi.webm` and `build/evidence/hindi.wav`. The audio was captured before final client ID prefix and sample presentation changes. Queue and Stop were repeated on the final APK. No assertion about physical speaker volume, pronunciation quality or real-device latency.
-
-Desktop Chrome 159.0.8154.108 opened the same unmodified local HTML with a fresh headless profile, `--virtual-time-budget=4000 --dump-dom`. It reported API at document start and an empty initial inventory at capture. Chrome speech playback was not tested. No Android Chrome or OEM browser comparison. Startup overhead was not benchmarked.
-
-## Outputs from this run
-
-| File | Bytes | SHA-256 |
-|---|---:|---|
-| `library/build/outputs/aar/library-release.aar` | 53,140 | `83c565309b88535ea009cc9e2279133dfa0e7635c0cdd77b2696bfcc06a04b7b` |
-| `sample/build/outputs/apk/debug/sample-debug.apk` | 1,390,902 | `4b3a0c1beb121fae017fa67927a0e9b63deea6f8bd44e19b8b8ef88c4de3826e` |
-| `build/distributions/webview-speech-synthesis-local-maven.zip` | 353,204 | `9cebcd924fc2291e0ef9035c877a88ccacbe0665caf1af4fb6ad437f138018bb` |
-| `consumer/build/outputs/apk/release/java-consumer-release-unsigned.apk` | 55,787 | `c85a7e41bf9ada2179952b0d8d2e789d38567b213fe8ec57ab27a0a4bc8b2fa1` |
-| `sample/src/main/assets/index.html` | 6,663 | `bd9a1b99ce1b3dbde924c801b9ae68d49ed7132120e6a94c92ae323c86a8b350` |
-
-These checksums identify the original local outputs. The local handoff includes `build/evidence/SHA256SUMS`. On a fresh build, `python3 tests/artifacts.py` reports the AAR and APK hashes. Debug signing and Maven metadata timestamps can change on a rebuild. The AAR has no native binaries or permissions. Both consumer manifests have only the narrow android.intent.action.TTS_SERVICE query and no uses-permission entries. AndroidX and Kotlin runtime sizes depend on the consuming app. No release was signed or published.
+A service blocked inside a call can delay silence and cleanup, and eight stuck bindings exhaust capacity. The approval and origin rules still require correct host callbacks. TalkBack, a confirmed back-forward cache hit and performance across devices remain unverified. Roll back by closing the handle and creating a fresh stock WebView.
 
 ## 60-second hardware check
 
-Prepare an actual device with current WebView and installed offline language data. Record API, provider version, engine package and version, installed languages and audio route. Turn on airplane mode and use a safe media volume.
+Use an authorized foreground test device with installed offline Hindi and English data. Record API, WebView version, engine version, language data and audio route. Obtain permission before changing personal settings. Verify network isolation separately and restore prior state.
 
 | Time | Check |
 |---|---|
-| 0–10 s | Open Stock and note the first-script result. Enable speech and confirm the API and voice list. |
-| 10–20 s | Select Hindi and tap Speak. Listen to the whole requested sentence. Check start then end. |
-| 20–30 s | Queue two. Listen for ordering and absence of overlap or truncation. |
-| 30–40 s | Queue again, tap native Stop mid-speech. Confirm silence, interrupted then canceled. Retry immediately. |
-| 40–50 s | Try delayed Malayalam or English. Background the app during playback. Verify silence and no late restart. |
-| 50–60 s | Reopen, switch to Stock and confirm the original API result. Note any errors and missing voices. |
-
-Still outstanding are minimum API 23, other physical devices and OEM engines, a confirmed back-forward cache hit, TalkBack and Android Chrome. The JS suite simulates restoration. Back navigation and actual renderer termination with recreation passed on API 35 and API 37. One phone cannot establish behavior across providers. See [release steps](release.md).
+| 0–10 s | Compare Stock and Enable speech on the same HTML. Verify the early API result and select an installed local Hindi voice |
+| 10–20 s | Speak the Hindi example. Listen and compare start and end |
+| 20–30 s | Queue two. Confirm two complete non-overlapping readings |
+| 30–40 s | Stop during the first item, confirm silence, interrupted and canceled, then Retry immediately |
+| 40–50 s | Queue again, background after start and confirm silence |
+| 50–60 s | Resume, check for no replay, then return to Stock. Record actual outcomes and restore settings |

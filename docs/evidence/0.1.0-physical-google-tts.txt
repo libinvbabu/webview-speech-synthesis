@@ -1,0 +1,62 @@
+0.1.0 physical Google TTS verification • 2026-12-21 UTC
+Build source d1032d809c47b5a1a6f5edd40bc3a9b8aab4fce2
+vivo I2220 • Android 17 (API 37) • speaker
+com.google.android.webview 159.0.8154.107
+com.google.android.tts googletts.google-speech-apk_20261123.02_p0.1028560934 (210704080)
+Installed local voices
+en-GB 7   en-IN 5   en-US 10   hi-IN 5   ml-IN 3   ta-IN 3
+Engine input limit 4000
+
+SHA-256 of installed APKs matched the local files
+b4a07148e3a74ea5fbd49ebe823deb414e2124db9478e31d1a6a2c1d63b03c14  sample-debug.apk
+2fc71b88589c5d26c34d6a35f8d685ada2183fdb4007786ba7a7375c96d30a3a  library-debug-androidTest.apk with realSpeech
+
+USB ADB instrumentation with connectivity available
+WebViewTest      20 passed   0 failed   0 skipped   36.872 s
+WorkerTest        9 passed   0 failed   0 skipped    0.070 s
+RealSpeechTest    2 passed   0 failed   0 skipped    9.488 s
+Verified all 31 passing method names against 0.1.0-tests.txt.
+Only RealSpeechTest used the actual Google engine in instrumentation.
+PASS offlineEngineProgress
+PASS stoppingOneClientDoesNotCancelTheOther
+
+Sample event history transcribed from the phone
+Stock              API absent at start
+Enable speech      API at document start, five matching hi-IN voices
+Fresh offline view hi-IN-language • hi-IN • local
+Phrase             अब नीचे पशु देखलो, दस लीटर दूध देने वाली गाय
+Queue two          voiceschanged, queued 1, queued 2, start 1, end 1, start 2, end 2
+Stop then Retry    queued 3, queued 4, start 3, interrupted 3, canceled 4, queued 5, start 5, end 5
+Home and return    queued 6, queued 7, start 6, voiceschanged, interrupted 6, canceled 7, voiceschanged
+Activity return    HOT after 3 s away. No restart in the 5 s observation after return.
+Stock              API absent at start
+
+Listener observation
+Two clear Hindi readings. Stop cut off speech, Retry played and Home stopped it without replay.
+
+Google TTS speech AudioTracks from dumpsys audio
+Milliseconds relative to the first Hindi track. First stop per started track.
+Item   Start    Stop    Duration
+   1       0    3495        3495
+   2    3547    7021        3474
+   3   10704   11864        1160
+   5   11942   15422        3480
+   6   19822   21026        1204
+The 52 ms between tracks 1 and 2 and 78 ms between 3 and 5 are track gaps.
+These are Android event times. No microphone recording or latency benchmark.
+
+Network samples relative to the start of the offline sequence
+An earlier preflight still saw a default network. It restored connectivity before any sample speech.
+ +0.39 s  Airplane off, Wi-Fi on, active default network
+ +1.86 s  Airplane on, Wi-Fi off, no active default network
+ +4.50 s  Same, before Queue two
+ +6.76 s  Same, during first item
+ +9.95 s  Same, during second item
++16.40 s  Same, before Stop and Retry sequence
++20.11 s  Same, during Retry
++30.12 s  Same, after Home
++38.17 s  Same, after return and observation
++38.55 s  Airplane off, reconnecting
++40.98 s  Airplane off, Wi-Fi on, active default network
+Follow-up confirmed the restored state and unchanged default Google TTS engine.
+Temporary runner removed. The 0.1.0 debug sample remains installed in Stock mode.

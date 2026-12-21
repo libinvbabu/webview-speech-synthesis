@@ -2,7 +2,7 @@
 
 Let a trusted page call `window.speechSynthesis.speak()` in an Android WebView. The host installs a document-start script backed by Android TextToSpeech. A page that already uses the supported Web Speech API needs no edits, imports, backend or key.
 
-**Unreleased · build from source.** Android API 23+ with a WebView provider supporting both WebKit features below. You must control the Android host. A website alone cannot change another app's WebView. [Chromium's WebView delegate](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/android_webview/lib/aw_main_delegate.cc) currently disables speech synthesis. Chrome and even partial existing implementations are left alone.
+**0.1.0 candidate · local builds only.** No public Maven Central artifact is available. Android API 23+ with a WebView provider supporting both WebKit features below. You must control the Android host. A website alone cannot change another app's WebView. [Chromium's WebView delegate](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/android_webview/lib/aw_main_delegate.cc) currently disables speech synthesis. Chrome and even partial existing implementations are left alone.
 
 [Compatibility](docs/compatibility.md) · [Security and privacy](SECURITY.md) · [Evidence](docs/verification.md) · [Design and prior art](docs/decisions.md) · [Build and release](docs/release.md)
 
@@ -27,9 +27,9 @@ Run `./gradlew bundleLocalRepository` here. Extract `build/distributions/webview
 // settings.gradle.kts
 dependencyResolutionManagement {
     repositories {
-        maven {
-            url = uri("speech-repo")
-            content { includeGroup("local.example") }
+        exclusiveContent {
+            forRepository { maven { url = uri("speech-repo") } }
+            filter { includeModule("local.example", "webview-speech-synthesis") }
         }
         google()
         mavenCentral()
@@ -40,7 +40,7 @@ dependencyResolutionManagement {
 ```kotlin
 // app/build.gradle.kts
 dependencies {
-    implementation("local.example:webview-speech-synthesis:0.1.0-local")
+    implementation("local.example:webview-speech-synthesis:0.1.0")
     // Needed if your own code uses WebViewAssetLoader as shown below.
     implementation("androidx.webkit:webkit:1.14.0")
 }
@@ -127,10 +127,36 @@ The [independent Java consumer](consumer/src/main/java/dev/webview/consumer/Cons
 ### Host checklist
 
 * Inspect `INSTALLED`, `ALREADY_INSTALLED`, `INVALID_ORIGINS`, `JAVASCRIPT_DISABLED`, `UNSUPPORTED` or `FAILED`. Only the first returns a handle. Keep it. Check feature availability through the install result, independently of Android version. Both `WEB_MESSAGE_LISTENER` and `DOCUMENT_START_SCRIPT` are required.
-* Forward main-frame `onPageStarted()` and `onPageCommitVisible()`. Before calling loadUrl, reload, back or forward on a live page, also call `speech?.onPageStarted()` to revoke immediately. Duplicate starts are safe. Do not use a finish callback as a substitute.
+* Forward actual main-frame `onPageStarted()` and `onPageCommitVisible()`. A finish callback cannot authorize speech. Before a known full reload you can also invalidate immediately via `speech?.onPageStarted()`. See the history migration below.
 * Approval defaults off. Call `setForeground(true)` only while visible and authorized. Call `setForeground(false)` before pausing, hiding or switching away. Reapprove on resume only if the original consent still applies. This lets a delayed read-back run while the approved page stays visible.
 * Use `stop()` to cancel speech without revoking future calls. To disable speech permanently call `close()` before removing or destroying the WebView, also on renderer loss. Closing twice is safe. Remove installation from the host and navigate afresh or make a new view for stock behavior.
 * An origin trusts **all** its scripts and paths. See [the security model](SECURITY.md) before using network content.
+
+### Migration for Back and Forward
+
+Replace the previous preemptive `onPageStarted()` call before history moves with `stop()`. Do this for fragment changes and any navigation that could leave the current document alive. The same rule applies to Forward and `goBackOrForward`. Continue forwarding **both** real WebViewClient callbacks. The sample creates fresh views and needs no history handler. The page needs no changes.
+
+```kotlin
+if (webView.canGoBack()) {
+    speech?.stop()
+    webView.goBack()
+}
+```
+
+```java
+if (webView.canGoForward()) {
+    if (speech != null) speech.stop();
+    webView.goForward();
+}
+```
+
+Stop cancels the old queue and keeps a surviving document usable, even if traversal is interrupted. An actual document start invalidates the old binding. Only a native visible commit permits a new handshake.
+
+### Stop and provider delays
+
+A native Stop before the first handshake cancels the whole unacknowledged batch, including requests queued before the reply arrives. Submit a replacement from the cancellation handler or after the handshake. Site timers remain under page control. See [cancellation details](docs/compatibility.md#cancellation-boundary).
+
+Android TTS calls run on a serial worker per binding. Keep host callbacks on the main thread. Stop and close retire work immediately. An engine already executing a call can delay physical silence or resource cleanup. Up to eight simultaneous bindings can be active or awaiting shutdown per process.
 
 ## Page example
 

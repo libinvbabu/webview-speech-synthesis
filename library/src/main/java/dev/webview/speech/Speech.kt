@@ -28,7 +28,7 @@ internal enum class Progress { START, DONE, ERROR, STOP, AUDIO, NETWORK, MISSING
 internal interface Engine {
     // Deliver all callbacks asynchronously on the owning thread.
     fun open(ready: (List<Choice>?, Int) -> Unit, progress: (String, Progress) -> Unit)
-    fun speak(nativeId: String, request: Request, choice: Choice): String?
+    fun speak(nativeId: String, request: Request, choice: Choice, submitted: (String?) -> Unit)
     fun stop()
     fun close()
 }
@@ -117,10 +117,13 @@ internal class Speech(
         val nativeId = (++serial).toString()
         inFlight = nativeId
         watch(nativeId, 15_000)
-        val failure = try {
-            engine!!.speak(nativeId, request, choice)
-        } catch (_: RuntimeException) { "synthesis-failed" }
-        if (failure != null && inFlight == nativeId) finish(failure, stop = true)
+        val binding = checkNotNull(engine)
+        fun submitted(failure: String?) {
+            if (failure != null && engine === binding && inFlight == nativeId) finish(failure, stop = true)
+        }
+        try {
+            binding.speak(nativeId, request, choice, ::submitted)
+        } catch (_: RuntimeException) { submitted("synthesis-failed") }
     }
 
     private fun watch(nativeId: String, timeout: Long) {

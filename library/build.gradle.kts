@@ -40,9 +40,9 @@ publishing {
     repositories { maven { name = "localTest"; url = rootProject.layout.buildDirectory.dir("repo").get().asFile.toURI() } }
     publications {
         register<MavenPublication>("release") {
-            groupId = "local.example"
+            groupId = rootProject.group.toString()
             artifactId = "webview-speech-synthesis"
-            version = "0.1.0-local"
+            version = rootProject.version.toString()
             afterEvaluate { from(components["release"]) }
             pom {
                 name.set("WebView Speech Synthesis")
@@ -63,8 +63,11 @@ publishing {
                 }
                 developers {
                     developer {
-                        name.set("WebView Speech Synthesis contributors")
-                        url.set("$homepage/graphs/contributors")
+                        id.set(providers.environmentVariable("WVS_DEVELOPER_ID"))
+                        name.set(providers.environmentVariable("WVS_DEVELOPER_NAME")
+                            .orElse("WebView Speech Synthesis contributors"))
+                        url.set(providers.environmentVariable("WVS_DEVELOPER_URL")
+                            .orElse("$homepage/graphs/contributors"))
                     }
                 }
             }

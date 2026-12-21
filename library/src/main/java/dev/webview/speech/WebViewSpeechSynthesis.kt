@@ -24,11 +24,11 @@ object WebViewSpeechSynthesis {
     interface Handle : AutoCloseable {
         /** True only for a visible, host-approved foreground session. Initially false. */
         fun setForeground(approved: Boolean)
-        /** Forward WebViewClient.onPageStarted, and call before host-initiated loads. */
+        /** Forward WebViewClient.onPageStarted. Invalidates the document. Use stop() before history traversal. */
         fun onPageStarted()
         /** Forward WebViewClient.onPageCommitVisible for the new main document. */
         fun onPageCommitVisible()
-        /** Stop current and queued speech while retaining foreground approval. */
+        /** Cancel current and queued speech. Call before Back, Forward or possible same-document loads. */
         fun stop()
         /** Permanently remove this installation. Also call on renderer loss. */
         override fun close()
@@ -87,6 +87,8 @@ private class Bridge(
     private var script: ScriptHandler? = null
     private var approved = false
     private var committed = false
+    // Until the first reply, only the renderer knows what is queued in this document.
+    private var discardPending = false
     private var proxy: JavaScriptReplyProxy? = null
     private var document = ""
     private var token = ""
@@ -159,10 +161,18 @@ private class Bridge(
     }
 
     private fun reset(reason: String) {
-        if (proxy == null) return
+        if (proxy == null) {
+            if (!approved) discardPending = true
+            return
+        }
         val previous = token
         token = UUID.randomUUID().toString()
-        send(reason, JSONObject().put("active", approved).put("previous", previous))
+        val body = JSONObject().put("active", approved).put("previous", previous)
+        if (discardPending) {
+            body.put("discardPending", true)
+            discardPending = false
+        }
+        send(reason, body)
         if (approved && proxy != null) speech.load()
     }
 
@@ -189,11 +199,13 @@ private class Bridge(
         checkMain()
         if (closed) return
         speech.cancel()
+        if (proxy == null) discardPending = true
         reset("reset")
     }
 
     private fun disconnect() {
         committed = false
+        discardPending = false
         proxy = null
         document = ""
         token = ""

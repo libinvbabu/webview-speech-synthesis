@@ -1,15 +1,16 @@
 # Implementation status
 
-**Unreleased.** This project started from an empty repository. See the [prior-art review and contract](decisions.md) and the [latest verification runs](https://github.com/libinvbabu/webview-speech-synthesis/actions/workflows/verify.yml).
+**0.1.0 candidate · unreleased.** [Verification and evidence](verification.md) cover this candidate. The [previous physical-device results](verification-3c5df6c.md) cover the earlier preview only.
 
-| Milestone | State |
+| Area | Status |
 |---|---|
-| Document start, same-page demo, Kotlin/Java host API | Implemented, exercised on API 35 and physical API 37 |
-| Secure boundary, FIFO, events, voice selection, cleanup | Implemented with [documented scope](compatibility.md) |
-| Native engine | Offline Hindi confirmed on physical Google TTS. Offline eSpeak on an emulator. Earlier emulator Google TTS failures remain documented |
-| AAR, APK, local Maven, minified consumer | [Local checks](verification.md) |
-| Hosted CI | [Verify workflow](../.github/workflows/verify.yml) on pushes and pull requests |
-| Additional hardware, TalkBack and OEM engines | Outstanding |
-| Maven Central coordinates, signing and publication | Pending |
+| Public API and same-page demo | Existing host signatures retained. [Migration for history](../README.md#migration-for-back-and-forward) required for hosts using the old preemptive invalidation advice |
+| Same-document traversal | Real WebView regression for Back, Forward, replaceState, fragments and no-op navigation |
+| Stop before first handshake | Controlled visible commit, cancellation and replacement tests on Android and Node |
+| TTS worker | Bounded serial workers tested with blocking providers, offline emulator eSpeak and physical Google TTS |
+| Local distribution | Version 0.1.0. AAR, sample APK, local Maven ZIP, minified Java consumer, checksums and opt-in signing rehearsal |
+| Hosted CI | Both [push](https://github.com/libinvbabu/webview-speech-synthesis/actions/runs/50904377105) and [PR](https://github.com/libinvbabu/webview-speech-synthesis/actions/runs/50904445231) checks passed for d1032d8. See [PR #1](https://github.com/libinvbabu/webview-speech-synthesis/pull/1) for the latest checks |
+| Hardware | [Physical Google TTS](verification.md#physical-google-tts-on-010) passed on API 37, including offline Hindi, Stop, retry and background/resume. API 23, an additional OEM engine, TalkBack and confirmed back-forward cache restoration remain outstanding |
+| Central | HOLD pending namespace and maintainer verification, final validation, release signing and explicit approval |
 
-The sample speaks only after the host's Enable speech action and a subsequent page action. The same standalone HTML is the APK asset. Roll back by removing the install call and creating a fresh WebView. See [verification](verification.md) for evidence and open risks.
+Read the [design record](decisions.md), [security model](../SECURITY.md) and [release checklist](release.md). Roll back by removing the installation and recreating the WebView before loading the same page.

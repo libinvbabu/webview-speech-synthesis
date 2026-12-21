@@ -104,6 +104,8 @@ class MainActivity : Activity() {
             }
         }
         session?.setForeground(resumed)
+        // Always a fresh view. For history on a live one, call session?.stop()
+        // before goBack/goForward and leave document invalidation to the client.
         view.loadUrl(PAGE)
     }
 

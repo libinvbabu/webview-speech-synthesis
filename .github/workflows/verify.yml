@@ -30,10 +30,11 @@ jobs:
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - name: Build, lint and verify local consumption
         run: |
-          ./gradlew :library:testDebugUnitTest :library:lint :sample:lint :library:assembleRelease :sample:assembleDebug bundleLocalRepository
-          ./gradlew -p consumer assembleRelease
+          ./gradlew :library:testDebugUnitTest :library:testReleaseUnitTest :library:lint :sample:lint :library:lintRelease :sample:lintRelease
+          ./gradlew :library:assembleRelease :sample:assembleDebug bundleLocalRepository
+          ./gradlew -p consumer clean assembleRelease
           python3 tests/artifacts.py
-      - name: Run real WebView with fake TTS
+      - name: Run WebView and stalled-provider tests on Android 35
         shell: bash
         run: |
           sudo chgrp "$(id -g)" /dev/kvm

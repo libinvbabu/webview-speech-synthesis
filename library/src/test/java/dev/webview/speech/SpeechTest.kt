@@ -21,13 +21,15 @@ internal class SpeechTest : Output, Timer {
         var stops = 0
         var closed = 0
         var failure: String? = null
+        var defer = false
+        val replies = mutableListOf<(String?) -> Unit>()
         override fun open(ready: (List<Choice>?, Int) -> Unit, progress: (String, Progress) -> Unit) {
             this.ready = ready
             emit = progress
         }
-        override fun speak(nativeId: String, request: Request, choice: Choice): String? {
+        override fun speak(nativeId: String, request: Request, choice: Choice, submitted: (String?) -> Unit) {
             calls.add(Triple(nativeId, request, choice))
-            return failure
+            if (defer) replies += submitted else submitted(failure)
         }
         override fun stop() { stops++ }
         override fun close() { closed++ }
@@ -156,6 +158,22 @@ internal class SpeechTest : Output, Timer {
         assertEquals(listOf("a:voice-unavailable", "a:end"), events)
         assertEquals(a, fake.calls.last().second)
         assertNotEquals(fake.calls.first().first, fake.calls.last().first)
+    }
+
+    @Test fun delayedSubmissionFailureCannotEndReplacementOrDuplicateTerminal() {
+        fake.defer = true
+        speech.submit(a)
+        ready()
+        speech.cancel()
+        speech.submit(a.copy(id = "b"))
+        fake.replies[0]("voice-unavailable")
+        fake.emit("1", Progress.ERROR)
+        fake.emit("2", Progress.START)
+        fake.emit("2", Progress.DONE)
+        fake.replies[1]("synthesis-failed")
+        assertEquals(listOf("b:start", "b:end"), events)
+        assertEquals(1, fake.stops)
+        assertTrue(timers.isEmpty())
     }
 
     @Test fun initializationTimeoutDiscardsLateReady() {
