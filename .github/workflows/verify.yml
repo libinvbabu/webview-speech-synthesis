@@ -34,13 +34,27 @@ jobs:
           ./gradlew -p consumer assembleRelease
           python3 tests/artifacts.py
       - name: Run real WebView with fake TTS
+        shell: bash
         run: |
           sudo chgrp "$(id -g)" /dev/kvm
           sudo chmod g+rw /dev/kvm
+          # Keep avdmanager and emulator on the same lookup path across SDK versions.
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
             -n speech -k 'system-images;android-35;google_apis;x86_64'
+          test -s "$ANDROID_AVD_HOME/speech.ini"
           "$ANDROID_HOME/emulator/emulator" -avd speech -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader &
-          trap 'adb emu kill || true' EXIT
-          timeout 300 bash -c 'adb wait-for-device && until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
-          adb shell input keyevent 82
+          emulator_pid=$!
+          trap 'adb -e emu kill || true' EXIT
+          deadline=$((SECONDS + 300))
+          until timeout 5 adb -e shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do
+            if ! kill -0 "$emulator_pid" 2>/dev/null || (( SECONDS >= deadline )); then
+              echo "::error::The Android emulator exited or failed to boot within five minutes"
+              adb devices
+              exit 1
+            fi
+            sleep 2
+          done
+          adb -e shell input keyevent 82
           ./gradlew :library:connectedDebugAndroidTest
