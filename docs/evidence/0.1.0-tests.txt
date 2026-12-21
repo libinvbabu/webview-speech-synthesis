@@ -1,0 +1,91 @@
+0.1.0 local candidate | 2026-12-21 UTC | 62 distinct passes
+62 passed, 0 failed, 0 skipped in the final suites. Repeats are listed separately.
+
+Node | 13
+PASS no injection in child frames or over either existing global, including undefined
+PASS synchronous API, real targets, defaults and readonly state
+PASS FIFO with delayed handshake, repeated object and callback states
+PASS property replacement, removal and EventTarget order
+PASS cancel before start, immediate replacement and stale replies
+PASS cancel after start clears batch before reentrant error handler
+PASS error advances FIFO exactly once when handler also enqueues
+PASS voice snapshot, event deduplication, explicit voice and settings snapshot
+PASS queue depth, finite numbers, fake voices and text limit
+PASS revocation and permanent close stop queued and future requests
+PASS page restoration starts a fresh identity
+PASS native pre-hello stop clears the unacknowledged batch before a reentrant replacement
+PASS page cancel before hello leaves later calls alone
+
+JVM debug and release (same cases) | 18
+PASS SpeechTest.absentEngine
+PASS SpeechTest.acceptedButDeadEngineGetsDiscardedBeforeRetry
+PASS SpeechTest.cancelDuringInitDoesNotCancelReplacement
+PASS SpeechTest.cancelDuringPlaybackAndIgnoreStaleProgress
+PASS SpeechTest.delayedInitAndDuplicateCallbacks
+PASS SpeechTest.delayedSubmissionFailureCannotEndReplacementOrDuplicateTerminal
+PASS SpeechTest.engineLengthLimitDoesNotTruncateOrBlock
+PASS SpeechTest.exactOriginsAndEffectivePorts
+PASS SpeechTest.failedInitAndRetry
+PASS SpeechTest.immediateFailureAndPerRequestSettings
+PASS SpeechTest.initializationTimeoutDiscardsLateReady
+PASS SpeechTest.localeFallbackAndExplicitSelection
+PASS SpeechTest.missingAndNetworkVoices
+PASS SpeechTest.nativeSlotRejectsConcurrentRequestsAndDoesNotFlush
+PASS SpeechTest.playbackTimeoutStopsAndRecovers
+PASS SpeechTest.rejectAmbiguousRules
+PASS SpeechTest.teardownWhileLoading
+PASS SpeechTest.unavailableLanguageAndVoice
+
+API 35 WebView 124 and worker tests | 29
+PASS WebViewTest.backNavigationReestablishesSpeechWithoutReplayingOldWork
+PASS WebViewTest.burstIsBoundedBeforeVoiceResolution
+PASS WebViewTest.delayedHelloAndPageCancelHaveIndependentBoundaries
+PASS WebViewTest.deniedOriginsLookalikesPortAndRedirect
+PASS WebViewTest.earlyDetectionUnicodeAndFifo
+PASS WebViewTest.existingPartialApiAndSubframeAreInert
+PASS WebViewTest.foregroundRevocationDuringInitialization
+PASS WebViewTest.hostApprovalStopRevocationAndClose
+PASS WebViewTest.malformedOversizedSpoofedAndReplayedMessages
+PASS WebViewTest.navigationToDeniedPageStopsAndDiscardsBothItems
+PASS WebViewTest.preHelloStopExpiresOnDocumentChange
+PASS WebViewTest.rendererLossStopsSpeechAndAllowsRecreation
+PASS WebViewTest.repeatInstallAndFreshStockRollback
+PASS WebViewTest.revokeAndResumeBeforeHelloRetiresBatchBeforeErrorHandler
+PASS WebViewTest.sameDocumentBackForwardFragmentAndNoOpKeepSpeech
+PASS WebViewTest.sameOriginReloadRejectsOldCommandsAndCallbacks
+PASS WebViewTest.stopBeforeHelloCancelsBothAndAllowsFreshSpeech
+PASS WebViewTest.stopWhileInitializingDoesNotDispatchOldWork
+PASS WebViewTest.teardownDuringInitAndActivityRecreation
+PASS WebViewTest.twoViewsCancelIndependently
+PASS WorkerTest.asynchronousSubmissionErrorFinishesOnce
+PASS WorkerTest.cancellationDuringVoiceSetupCoalescesStaleWork
+PASS WorkerTest.closeWhileStopIsBlockedDoesNotWaitOrRepeatStop
+PASS WorkerTest.discoveryTimeoutAllowsRetryWhileOldProviderIsStillBlocked
+PASS WorkerTest.doubleCloseDuringConstructionShutsDownOnce
+PASS WorkerTest.everyProviderOperationRunsOffMain
+PASS WorkerTest.stalledShutdownRetainsPermitAndFailsExcessBindingsWithoutNewThreads
+PASS WorkerTest.submissionTimeoutIgnoresLateProgressAndFailure
+PASS WorkerTest.twoClientsRemainIndependentDuringBlockedSubmissionAndStop
+
+API 35 real eSpeak 1.52.0 (22) | 2
+PASS RealSpeechTest.offlineEngineProgress
+PASS RealSpeechTest.stoppingOneClientDoesNotCancelTheOther
+
+Three additional consecutive API 35 runs of this subset | 17
+PASS WebViewTest.delayedHelloAndPageCancelHaveIndependentBoundaries
+PASS WebViewTest.foregroundRevocationDuringInitialization
+PASS WebViewTest.preHelloStopExpiresOnDocumentChange
+PASS WebViewTest.revokeAndResumeBeforeHelloRetiresBatchBeforeErrorHandler
+PASS WebViewTest.sameDocumentBackForwardFragmentAndNoOpKeepSpeech
+PASS WebViewTest.sameOriginReloadRejectsOldCommandsAndCallbacks
+PASS WebViewTest.stopBeforeHelloCancelsBothAndAllowsFreshSpeech
+PASS WebViewTest.stopWhileInitializingDoesNotDispatchOldWork
+PASS WorkerTest.asynchronousSubmissionErrorFinishesOnce
+PASS WorkerTest.cancellationDuringVoiceSetupCoalescesStaleWork
+PASS WorkerTest.closeWhileStopIsBlockedDoesNotWaitOrRepeatStop
+PASS WorkerTest.discoveryTimeoutAllowsRetryWhileOldProviderIsStillBlocked
+PASS WorkerTest.doubleCloseDuringConstructionShutsDownOnce
+PASS WorkerTest.everyProviderOperationRunsOffMain
+PASS WorkerTest.stalledShutdownRetainsPermitAndFailsExcessBindingsWithoutNewThreads
+PASS WorkerTest.submissionTimeoutIgnoresLateProgressAndFailure
+PASS WorkerTest.twoClientsRemainIndependentDuringBlockedSubmissionAndStop

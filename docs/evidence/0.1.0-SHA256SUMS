@@ -1,0 +1,10 @@
+963f3110fdb2e5d4d5682dadf8a3179fe038bdcdc0355ae7bc6c44e4616ff03e  library/build/outputs/aar/library-release.aar
+41c3af3ebca0e42b28907827c884b469bc656e37577632604fb5b5c8a4fcdd72  build/distributions/webview-speech-synthesis-local-maven.zip
+8e336ea9c02052990584781ecfb4ec80c4ccbf01b0ba264b96ea0da51e999374  consumer/build/outputs/apk/release/java-consumer-release-unsigned.apk
+b4a07148e3a74ea5fbd49ebe823deb414e2124db9478e31d1a6a2c1d63b03c14  sample/build/outputs/apk/debug/sample-debug.apk
+963f3110fdb2e5d4d5682dadf8a3179fe038bdcdc0355ae7bc6c44e4616ff03e  build/repo/local/example/webview-speech-synthesis/0.1.0/webview-speech-synthesis-0.1.0.aar
+2a3a55c39ea1a668158be42d869443dba6a1fb5e5cef3a4ad154eeb531567d04  build/repo/local/example/webview-speech-synthesis/0.1.0/webview-speech-synthesis-0.1.0.module
+2e325414cf3b225c4d48f5a269320e4f927db31859a9a7fa605cbd394ceb650e  build/repo/local/example/webview-speech-synthesis/0.1.0/webview-speech-synthesis-0.1.0.pom
+41bc51ef9d75bd78ba88e7cce554ef35d465ae0a379612a9076bf2f8f0694084  build/repo/local/example/webview-speech-synthesis/0.1.0/webview-speech-synthesis-0.1.0-sources.jar
+676c42df95139a7e046d24d760d8c1f4bb59e3d917d17e397bbb127a30b5f4d9  build/repo/local/example/webview-speech-synthesis/0.1.0/webview-speech-synthesis-0.1.0-javadoc.jar
+bd9a1b99ce1b3dbde924c801b9ae68d49ed7132120e6a94c92ae323c86a8b350  sample/src/main/assets/index.html

@@ -2,7 +2,7 @@
 
 Let a trusted page call `window.speechSynthesis.speak()` in an Android WebView. The host installs a document-start script backed by Android TextToSpeech. A page that already uses the supported Web Speech API needs no edits, imports, backend or key.
 
-**Unreleased · build from source.** Android API 23+ with a WebView provider supporting both WebKit features below. You must control the Android host. A website alone cannot change another app's WebView. [Chromium's WebView delegate](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/android_webview/lib/aw_main_delegate.cc) currently disables speech synthesis. Chrome and even partial existing implementations are left alone.
+**0.1.0 candidate · local builds only.** No public Maven Central artifact is available. Android API 23+ with a WebView provider supporting both WebKit features below. You must control the Android host. A website alone cannot change another app's WebView. [Chromium's WebView delegate](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/android_webview/lib/aw_main_delegate.cc) currently disables speech synthesis. Chrome and even partial existing implementations are left alone.
 
 [Compatibility](docs/compatibility.md) · [Security and privacy](SECURITY.md) · [Evidence](docs/verification.md) · [Design and prior art](docs/decisions.md) · [Build and release](docs/release.md)
 
@@ -27,9 +27,9 @@ Run `./gradlew bundleLocalRepository` here. Extract `build/distributions/webview
 // settings.gradle.kts
 dependencyResolutionManagement {
     repositories {
-        maven {
-            url = uri("speech-repo")
-            content { includeGroup("local.example") }
+        exclusiveContent {
+            forRepository { maven { url = uri("speech-repo") } }
+            filter { includeModule("local.example", "webview-speech-synthesis") }
         }
         google()
         mavenCentral()
@@ -40,7 +40,7 @@ dependencyResolutionManagement {
 ```kotlin
 // app/build.gradle.kts
 dependencies {
-    implementation("local.example:webview-speech-synthesis:0.1.0-local")
+    implementation("local.example:webview-speech-synthesis:0.1.0")
     // Needed if your own code uses WebViewAssetLoader as shown below.
     implementation("androidx.webkit:webkit:1.14.0")
 }
@@ -151,6 +151,12 @@ if (webView.canGoForward()) {
 ```
 
 Stop cancels the old queue and keeps a surviving document usable, even if traversal is interrupted. An actual document start invalidates the old binding. Only a native visible commit permits a new handshake.
+
+### Stop and provider delays
+
+A native Stop before the first handshake cancels the whole unacknowledged batch, including requests queued before the reply arrives. Submit a replacement from the cancellation handler or after the handshake. Site timers remain under page control. See [cancellation details](docs/compatibility.md#cancellation-boundary).
+
+Android TTS calls run on a serial worker per binding. Keep host callbacks on the main thread. Stop and close retire work immediately. An engine already executing a call can delay physical silence or resource cleanup. Up to eight simultaneous bindings can be active or awaiting shutdown per process.
 
 ## Page example
 

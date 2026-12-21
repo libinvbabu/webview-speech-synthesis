@@ -24,3 +24,19 @@ Follow the [Web Speech draft](https://webaudio.github.io/web-speech-api/#tts-sec
 * Host revocation, navigation, renderer loss or close → invalidate identity, stop. Only a new live authorized session may speak.
 
 Use [WebKit origin-restricted messaging](https://developer.android.com/develop/ui/views/layout/webapps/native-api-access-jsbridge) and [document start](https://developer.android.com/reference/androidx/webkit/WebViewCompat). Host forwards main-frame lifecycle, no client replacement. API 23 provides page commit visibility and modern TTS progress and voice APIs. WebView version is a separate capability check. Build with JDK 17, Gradle 8.13, AGP 8.13.2, Kotlin 2.2.21, SDK 36 and stable AndroidX WebKit 1.14.0.
+
+## 0.1.0 decisions after the 3c5df6c review
+
+### History traversal
+
+The old guide advised invalidation before Back. A real WebView retained the same JS object across a pushState traversal and never reinjected the closed bridge. Use the existing Stop operation to rotate the session and interrupt the old batch before traversing. The original trusted document, proxy and visible commit remain valid if the document survives. Actual [main-frame starts](https://developer.android.com/reference/android/webkit/WebViewClient#onPageStarted(android.webkit.WebView,%20java.lang.String,%20android.graphics.Bitmap)) and leave messages still invalidate the old binding. A different page must pass the original native gates. No JS history listener, timer, URL comparison or new host API is required.
+
+### First acknowledgement
+
+Before a proxy exists the native side cannot see the renderer's FIFO. One document-scoped flag survives Stop and foreground transitions. The next hello carries a discard instruction. The renderer removes the entire batch before activating the new token and pumping. Error handlers run in a microtask after activation, so a new request is independent. An ordinary delayed handshake preserves the batch. Invalidation forgets the flag. A local page cancel has a precise synchronous boundary.
+
+### Blocking providers
+
+The original callback posted discovery to the UI thread. Construction, configuration and submission could also block that thread, preventing even timeouts. The replacement keeps AndroidEngine callbacks on main and places every TTS call behind a serial executor for that binding. A provider can call back synchronously during construction. Queueing discovery behind construction handles that case. A volatile request ID guards queued work and is checked again after setup. Speech also validates binding and request identity on asynchronous results. Old events cannot finish a replacement.
+
+An eight-permit process limit bounds stalled clients while leaving capacity for independent views and retries. A four-entry worker queue accommodates initialization or discovery, one replaceable request and a coalesced stop. Close clears pending tasks and orders shutdown after necessary cancellation. A stuck call holds its permit. No UI wait, interruption of another app's TTS, or guarantee that the service can be preempted. Idle worker threads expire after ten seconds.

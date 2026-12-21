@@ -3,7 +3,10 @@ dependencyResolutionManagement {
     repositories {
         exclusiveContent {
             forRepository { maven { url = uri("../build/repo") } }
-            filter { includeGroup("local.example") }
+            filter {
+                includeModule(providers.environmentVariable("WVS_GROUP").orElse("local.example").get(),
+                    "webview-speech-synthesis")
+            }
         }
         google()
         mavenCentral()

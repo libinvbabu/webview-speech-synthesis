@@ -9,7 +9,7 @@ android {
         minSdk = 23
         targetSdk = 36
         versionCode = 1
-        versionName = "local"
+        versionName = libs.versions.speech.get()
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

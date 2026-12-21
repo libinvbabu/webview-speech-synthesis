@@ -1,4 +1,5 @@
 [versions]
+speech = "0.1.0"
 agp = "8.13.2"
 kotlin = "2.2.21"
 webkit = "1.14.0"

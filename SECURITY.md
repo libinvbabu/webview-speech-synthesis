@@ -16,6 +16,12 @@ The library never enables JavaScript, swaps WebView clients, relaxes settings or
 * The host must forward starts and visible commits and revoke approval before losing the foreground. Stop rotates authorization and clears work. Leaving the document or closing invalidates the binding. Close removes both registrations, shuts down owned TTS and makes already-injected code unable to reach native speech. Removing a script cannot remove JavaScript already evaluated, so navigate afresh for rollback.
 * One TTS client per active installation, unique per-binding native ID prefixes, QUEUE_ADD and local cancellation. Engine queue scheduling and physical audio routing are shared device resources. Test nonstandard engines for isolation before allowing multiple views. UI and lifecycle calls must run on the main thread.
 
+## Cancellation and provider isolation
+
+For a possible same-document traversal, use `stop()` before moving and forward actual client callbacks. This cancels outstanding work without granting a document any new authority. A real start or leave still invalidates the binding. No history event, script-supplied URL, timer or finish callback confers access. Before a proxy exists, Stop and foreground revocation mark the current document's unacknowledged batch for disposal on hello. The flag expires on document invalidation.
+
+All trust and lifecycle decisions stay on the main looper. Each TTS binding serializes service calls on an owned worker with a bounded queue. Stop invalidates the request immediately and rechecks occur after voice configuration. Close drops references to bridge callbacks. A service that blocks inside a call can still retain its request and delay actual audio termination and shutdown. A process permits eight open or retiring bindings. Additional attempts fail with `synthesis-unavailable` until capacity returns. Repeated cancellation coalesces queued stops. The library never kills the shared service.
+
 ## Data handling
 
 No analytics, telemetry, text logs, microphone, storage or network permission in the library or sample. The manifest adds only [TTS service visibility](https://developer.android.com/reference/android/speech/tts/TextToSpeech). The page can inspect the filtered voice inventory, an additional fingerprinting surface. The bridge holds text in memory during processing. Normal WebView storage, the page, OS, crash tooling and engine have independent policies.

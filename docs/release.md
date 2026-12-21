@@ -1,41 +1,49 @@
-# Building, testing and release preparation
+# Build and stage 0.1.0
 
-The Gradle wrapper is pinned to 8.13 with [Gradle's checksum](https://gradle.org/release-checksums/). Use JDK 17, Android SDK platform 36, build tools 35.0.0, Node 22, Python 3 and platform tools. Set JAVA_HOME and ANDROID_HOME or use Android Studio's local SDK configuration. The Kotlin DSL build pins dependencies in [the catalog](../gradle/libs.versions.toml).
+**Local candidate only.** No publishing endpoint or credentials are configured. The [version catalog](../gradle/libs.versions.toml) pins the release version and dependencies. The wrapper pins Gradle 8.13 and [its checksum](https://gradle.org/release-checksums/). Use JDK 17, SDK platform 36, build tools 35.0.0, platform tools, Node 22 and Python 3.9+. Set JAVA_HOME and ANDROID_HOME. The sample and library support API 23 and above, subject to WebView capabilities.
 
 ## Local verification
 
-Run from the repository root. Select a dedicated device with ANDROID_SERIAL when more than one is attached. The WebView suite requires a provider supporting both features. It fails if the supported-provider gate cannot run.
+Start with a clean checkout. Leave the WVS variables unset for the local example. Select a dedicated test device with ANDROID_SERIAL if multiple devices are attached. Check the target before running tests. A missing supported WebView fails the suite. The renderer termination test requires API 29+. The [CI workflow](../.github/workflows/verify.yml) uses a read-only repository token, runs WebView and worker tests on API 35 and needs no signing credentials.
 
 ```sh
 node --test tests/*.mjs
-./gradlew :library:testDebugUnitTest :library:lint :sample:lint :library:assembleRelease :sample:assembleDebug bundleLocalRepository
-./gradlew :library:lintRelease :sample:lintRelease :library:testReleaseUnitTest
+./gradlew :library:testDebugUnitTest :library:testReleaseUnitTest :library:lint :sample:lint :library:lintRelease :sample:lintRelease
+./gradlew :library:assembleRelease :sample:assembleDebug bundleLocalRepository
 ./gradlew -p consumer clean assembleRelease
 ./gradlew -p consumer :dependencies --configuration releaseRuntimeClasspath
 python3 tests/artifacts.py
 ./gradlew :library:connectedDebugAndroidTest
+git diff --check
+```
+
+Use `--offline` with Gradle only when all dependencies are cached. Save the XML under `library/build/outputs/androidTest-results/connected/debug/` before another run replaces it. For an approved device with installed offline English and Hindi data, check the output route and set a safe volume. Run the following opt-in real speech tests, then the [hardware checklist](verification.md#60-second-hardware-check).
+
+```sh
+./gradlew :library:connectedDebugAndroidTest -PrealSpeech -Pandroid.testInstrumentationRunnerArguments.class=dev.webview.speech.RealSpeechTest
 ./gradlew :sample:installDebug
 adb shell am start -n dev.webview.sample/.MainActivity
 ```
 
-For the opt-in real engine suite, select an offline TTS engine with installed English data. Use a foreground test device at safe listening volume. This run speaks public test phrases. Save connected test reports before rerunning because AGP replaces the previous results.
+## Local Maven consumption
+
+`./gradlew :library:publishReleasePublicationToLocalTestRepository` writes to `build/repo`. The root `bundleLocalRepository` task generates `build/distributions/webview-speech-synthesis-local-maven.zip`. It selects only the current AAR, POM, module, sources, Javadoc and their four checksum types from the exact group and version. Older publications and Maven repository metadata stay outside the ZIP. No dynamic versions or snapshots. The [standalone Java consumer](../consumer/settings.gradle.kts) resolves this module exclusively from the local repository. See [integration](../README.md#add-the-library).
+
+Both builds and the verification script read `WVS_GROUP` with default `local.example`. Use the same environment for **every** step. For a rehearsal in another checkout, `export WVS_GROUP=org.example.dryrun` targets another example group. Leave it unset for the normal sample. The verifier checks the exact archive inventory, checksums, coordinates, POM dependencies, module file hashes, matching sources, Handle docs, identical AAR, JS in both APKs, unchanged HTML and merged permissions.
+
+## Maintainer release checklist
+
+1. Obtain approval to push the candidate branch. Verify the [workflow](https://github.com/libinvbabu/webview-speech-synthesis/actions/workflows/verify.yml) passed on the exact reviewed SHA. Recheck the SHA after any change. Complete the API 23 and physical Google and additional OEM engine runs. Record audible Hindi separately from callbacks. Recheck privacy, licenses, API compatibility and [draft notes](../CHANGELOG.md).
+2. Check the logged-in [Central namespace list](https://central.sonatype.org/register/namespace/) and publishing authority. The repository name by itself proves no Central access. Only use `io.github.libinvbabu` after confirming that exact namespace and the approved public POM identity. Set `WVS_GROUP`, `WVS_DEVELOPER_ID`, `WVS_DEVELOPER_NAME` and `WVS_DEVELOPER_URL` to approved public metadata. Keep private contact details out of artifacts. Rebuild and repeat all local checks and the independent consumer with those values. Confirm SCM, license and dependency versions in the generated POM.
+3. With separate signing approval, arrange an isolated GnuPG keyring and agent outside this project. Follow [Central's signing guidance](https://central.sonatype.org/publish/requirements/gpg/) for public key availability. Only the **public fingerprint** goes in `WVS_SIGNING_FINGERPRINT`. Never put key material or passphrases in commands, files here, CI or logs. The opt-in command uses the local agent. It refuses the default example group, missing public metadata, stale metadata or a short key ID. It cannot verify namespace ownership.
 
 ```sh
-./gradlew :library:connectedDebugAndroidTest -PrealSpeech -Pandroid.testInstrumentationRunnerArguments.class=dev.webview.speech.RealSpeechTest
+python3 tests/artifacts.py --sign "$WVS_SIGNING_FINGERPRINT"
 ```
 
-The default connected tests exercise real WebViews with a controllable engine. No TTS provider downloads occur. The [workflow](../.github/workflows/verify.yml) runs deterministic checks with a read-only repository token and no release credentials.
+4. Inspect `build/distributions/webview-speech-synthesis-0.1.0-${WVS_GROUP}-signed.zip` from a successful run. It contains exactly five primary files, 20 checksums (MD5, SHA-1, SHA-256 and SHA-512) and five locally verified detached ASCII signatures. No signatures for checksums, checksums for signatures, local metadata, sample APK or other versions. Archive its SHA-256 with the reviewed commit. The [Central requirements](https://central.sonatype.org/publish/requirements/) govern the final metadata, checksums and signatures. Neither the unsigned local ZIP nor a fixture-signed rehearsal is a public candidate.
+5. Only after separate authorization for staging, use [Portal manual upload](https://central.sonatype.org/publish/publish-portal-upload/) and review the validation outcome before any release approval. This repository performs no upload. Leave the deployment unpublished until explicit approval. After a future approved publication, verify resolution in a clean external app before advertising the public coordinates or tagging the reviewed revision.
 
-## Local Maven installation
+## Rollback
 
-`./gradlew :library:publishReleasePublicationToLocalTestRepository` writes only to `build/repo`. The root `bundleLocalRepository` task also creates the transferable [folder-based repository](https://developer.android.com/build/publish-library/upload-library) ZIP. The Java-only consumer resolves the coordinates exclusively from that directory. It has no project dependency, JS assets, host keep rules or build-time script generator. For a local application follow [the integration example](../README.md#add-the-library).
-
-## Before a public release
-
-1. Complete [the hardware checklist](verification.md#60-second-hardware-check) and test an additional OEM engine and the minimum supported platform. Review any stop or voice-isolation issues. Check that the [Verify workflow](https://github.com/libinvbabu/webview-speech-synthesis/actions/workflows/verify.yml) has passed on the exact candidate commit.
-2. Confirm an owned, verified Central namespace and authorized maintainer metadata. Replace `local.example` and `0.1.0-local` in the publication and test consumer, and update the POM and README with the approved identifiers. Confirm licensing, changelog, SCM URLs and actual sources.
-3. Rebuild and inspect the AAR, POM, sources and Javadoc archives. Run the independent minified consumer on the exact candidate. Check for private files, unexpected dependencies, permissions and shrinker rules.
-4. Only with separate release authorization, arrange isolated signing credentials. Follow [Central requirements](https://central.sonatype.org/publish/requirements/) for detached signatures and checksums on the release artifacts. Use a separate clean staging directory containing only the authorized version. Exclude local metadata and sample binaries.
-5. Validate with the [Central Portal upload process](https://central.sonatype.org/publish/publish-portal-upload/) using manual publication. Verify validation results, obtain final release approval, then publish, resolve in a clean consumer and tag the same sources.
-
-No public publishing repository, token, signing key or release action is configured. The local repository ZIP is unsigned and unsuitable for direct Portal upload.
+Before distribution, discard the staged candidate and rebuild from the corrected revision. In an app, revoke foreground approval, close the handle, remove installation and load the original page in a fresh WebView. Keep a host feature switch until the target provider matrix has passed. An already distributed version needs a new corrective version.

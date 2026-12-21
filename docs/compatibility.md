@@ -40,6 +40,10 @@ Without an explicit voice, use the requested BCP 47 locale, or the available eng
 * A missing visible-commit callback prevents the initial handshake. The script retries for about 15 seconds. The host must also forward navigation starts and revoke approval on pause to prevent stale playback. Closed or inactive sessions reject new speech with `not-allowed`. A destroyed document cannot receive events.
 * Rejected invalid parameters and overflow may report errors before an older item completes. Pre-start cancellations are distinguished by the start event the page actually observed.
 
+## Engine stalls
+
+The JS API remains synchronous. Android provider calls run serially off the main looper. A start timeout includes time spent waiting for voice setup and submission. Cancellation invalidates the request even if the provider is busy. Once the final submission check has passed, Android may still accept speech before the queued stop reaches it. Neither a silence deadline nor forced termination of a blocked service is guaranteed. Each open or retiring binding reserves one of eight process-wide slots until shutdown returns. New attempts fail with `synthesis-unavailable` at capacity and can retry later.
+
 ## Troubleshooting
 
 If the API is absent, check JavaScript, exact origin, install status and WebView feature support. Update System WebView and load a fresh document. If voices stay empty, confirm both host callbacks, approval and an enabled Android speech engine. In Android text-to-speech settings, try playback and install the desired offline language. Reload the WebView. For Hindi use hi-IN and allow a language-only hi match. For Malayalam use ml-IN. If playback hangs, try the same engine in system settings and check media volume, routing and airplane mode. Never assume the engine's default language matches the page.
