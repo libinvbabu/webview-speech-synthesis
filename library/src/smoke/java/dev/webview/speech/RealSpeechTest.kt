@@ -19,6 +19,7 @@ class RealSpeechTest {
         val ready = CountDownLatch(2)
         val failures = CopyOnWriteArrayList<String>()
         val firstStarted = CountDownLatch(1)
+        val secondAccepted = CountDownLatch(1)
         val secondEnded = CountDownLatch(1)
         val voices = arrayOfNulls<Choice>(2)
         val events = List(2) { CopyOnWriteArrayList<Progress>() }
@@ -51,10 +52,14 @@ class RealSpeechTest {
                 assertTrue(failures.toString(), failures.isEmpty())
                 host.onActivity {
                     engines[1].speak("1", phrase, requireNotNull(voices[1])) { error ->
-                        if (error != null) { failures += error; secondEnded.countDown() }
+                        if (error != null) failures += error
+                        // Exercise isolation only after the second request reached the service.
+                        engines[0].stop()
+                        secondAccepted.countDown()
                     }
-                    engines[0].stop()
                 }
+                assertTrue(secondAccepted.await(15, TimeUnit.SECONDS))
+                assertTrue(failures.toString(), failures.isEmpty())
                 assertTrue(secondEnded.await(30, TimeUnit.SECONDS))
                 assertTrue(failures.toString(), failures.isEmpty())
                 assertFalse(Progress.DONE in events[0])
