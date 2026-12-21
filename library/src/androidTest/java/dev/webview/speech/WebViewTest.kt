@@ -62,9 +62,9 @@ private class Probe : Engine {
         emit = progress
     }
     fun initialize() = ready(listOf(Choice("urn:android-tts:en", "English", "en-US", true, true)), 4000)
-    override fun speak(nativeId: String, request: Request, choice: Choice): String? {
+    override fun speak(nativeId: String, request: Request, choice: Choice, submitted: (String?) -> Unit) {
         calls += nativeId to request
-        return null
+        submitted(null)
     }
     override fun stop() { stops++ }
     override fun close() { closed = true }
