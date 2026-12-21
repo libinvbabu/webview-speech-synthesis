@@ -127,10 +127,30 @@ The [independent Java consumer](consumer/src/main/java/dev/webview/consumer/Cons
 ### Host checklist
 
 * Inspect `INSTALLED`, `ALREADY_INSTALLED`, `INVALID_ORIGINS`, `JAVASCRIPT_DISABLED`, `UNSUPPORTED` or `FAILED`. Only the first returns a handle. Keep it. Check feature availability through the install result, independently of Android version. Both `WEB_MESSAGE_LISTENER` and `DOCUMENT_START_SCRIPT` are required.
-* Forward main-frame `onPageStarted()` and `onPageCommitVisible()`. Before calling loadUrl, reload, back or forward on a live page, also call `speech?.onPageStarted()` to revoke immediately. Duplicate starts are safe. Do not use a finish callback as a substitute.
+* Forward actual main-frame `onPageStarted()` and `onPageCommitVisible()`. A finish callback cannot authorize speech. Before a known full reload you can also invalidate immediately via `speech?.onPageStarted()`. See the history migration below.
 * Approval defaults off. Call `setForeground(true)` only while visible and authorized. Call `setForeground(false)` before pausing, hiding or switching away. Reapprove on resume only if the original consent still applies. This lets a delayed read-back run while the approved page stays visible.
 * Use `stop()` to cancel speech without revoking future calls. To disable speech permanently call `close()` before removing or destroying the WebView, also on renderer loss. Closing twice is safe. Remove installation from the host and navigate afresh or make a new view for stock behavior.
 * An origin trusts **all** its scripts and paths. See [the security model](SECURITY.md) before using network content.
+
+### Migration for Back and Forward
+
+Replace the previous preemptive `onPageStarted()` call before history moves with `stop()`. Do this for fragment changes and any navigation that could leave the current document alive. The same rule applies to Forward and `goBackOrForward`. Continue forwarding **both** real WebViewClient callbacks. The sample creates fresh views and needs no history handler. The page needs no changes.
+
+```kotlin
+if (webView.canGoBack()) {
+    speech?.stop()
+    webView.goBack()
+}
+```
+
+```java
+if (webView.canGoForward()) {
+    if (speech != null) speech.stop();
+    webView.goForward();
+}
+```
+
+Stop cancels the old queue and keeps a surviving document usable, even if traversal is interrupted. An actual document start invalidates the old binding. Only a native visible commit permits a new handshake.
 
 ## Page example
 

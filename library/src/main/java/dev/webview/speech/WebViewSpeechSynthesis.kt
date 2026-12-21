@@ -24,11 +24,11 @@ object WebViewSpeechSynthesis {
     interface Handle : AutoCloseable {
         /** True only for a visible, host-approved foreground session. Initially false. */
         fun setForeground(approved: Boolean)
-        /** Forward WebViewClient.onPageStarted, and call before host-initiated loads. */
+        /** Forward WebViewClient.onPageStarted. Invalidates the document. Use stop() before history traversal. */
         fun onPageStarted()
         /** Forward WebViewClient.onPageCommitVisible for the new main document. */
         fun onPageCommitVisible()
-        /** Stop current and queued speech while retaining foreground approval. */
+        /** Cancel current and queued speech. Call before Back, Forward or possible same-document loads. */
         fun stop()
         /** Permanently remove this installation. Also call on renderer loss. */
         override fun close()

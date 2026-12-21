@@ -4,6 +4,7 @@ import android.app.Activity
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.MotionEvent
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -317,6 +318,89 @@ class WebViewTest {
         assertEquals(1, active.calls.size)
     }
 
+    // Chromium can skip entries created without user activation during native Back.
+    private fun activate(page: Page) {
+        js(page, "window.tapped=false; addEventListener('click',()=>{tapped=true},{once:true})")
+        ui {
+            val time = SystemClock.uptimeMillis()
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event = MotionEvent.obtain(time, time, action, 50f, 50f, 0)
+                page.view.dispatchTouchEvent(event)
+                event.recycle()
+            }
+        }
+        waitFor("user activation") { js(page, "window.tapped") == "true" }
+    }
+
+    @Test fun sameDocumentBackForwardFragmentAndNoOpKeepSpeech() {
+        val page = open()
+        val probe = ready(page)
+        activate(page)
+        js(page, """
+            window.survivor = speechSynthesis;
+            window.moves = 0;
+            addEventListener('popstate', () => moves++);
+            history.pushState({}, '', '/one');
+            history.replaceState({}, '', '/edited');
+            history.pushState({}, '', '/two');
+            say('old'); say('waiting')
+        """)
+        waitFor("first") { probe.calls.size == 1 }
+        ui { probe.emit("1", Progress.START) }
+        waitFor("started") { js(page, "speechSynthesis.speaking") == "true" }
+
+        fun traverse(back: Boolean, target: String, n: Int) {
+            waitFor("native history for $target") {
+                var canMove = false
+                ui { canMove = if (back) page.view.canGoBack() else page.view.canGoForward() }
+                canMove
+            }
+            ui {
+                page.handle.stop()
+                if (back) page.view.goBack() else page.view.goForward()
+            }
+            waitFor(target) { js(page, "location.pathname+location.hash") == "\"$target\"" }
+            assertEquals("true", js(page, "window.survivor===speechSynthesis && moves >= $n"))
+        }
+        fun verifyFresh(n: Int) {
+            assertEquals("1", js(page, "speechSynthesis.getVoices().length"))
+            js(page, "say('fresh$n')")
+            waitFor("fresh $n") { probe.calls.size == n + 1 }
+            assertEquals("fresh$n", probe.calls.last().second.text)
+            ui {
+                val id = probe.calls.last().first
+                probe.emit(id, Progress.START)
+                probe.emit(id, Progress.DONE)
+                probe.emit(id, Progress.DONE)
+            }
+            val expected = "start,interrupted,canceled" + ",start,end".repeat(n)
+            waitFor("single completion $n") { js(page, "trace.join()") == "\"$expected\"" }
+        }
+        traverse(true, "/edited", 1)
+        ui { probe.emit("1", Progress.DONE) }
+        waitFor("old retired") { js(page, "trace.join()") == "\"start,interrupted,canceled\"" }
+        assertEquals(1, probe.stops)
+        verifyFresh(1)
+        traverse(false, "/two", 2)
+        verifyFresh(2)
+        activate(page)
+        js(page, "location.hash='part'")
+        waitFor("fragment") { js(page, "location.hash") == "\"#part\"" }
+        traverse(true, "/two", 3)
+        verifyFresh(3)
+        traverse(false, "/two#part", 4)
+        verifyFresh(4)
+        ui {
+            assertFalse(page.view.canGoForward())
+            page.handle.stop()
+            page.view.goForward()
+        }
+        assertEquals("true", js(page, "window.survivor===speechSynthesis"))
+        verifyFresh(5)
+        assertFalse(probe.closed)
+        assertEquals(1, engines.size)
+    }
+
     @Test fun backNavigationReestablishesSpeechWithoutReplayingOldWork() {
         val page = open()
         val first = ready(page)
@@ -329,7 +413,7 @@ class WebViewTest {
         val second = ready(page, 1)
         ui {
             assertTrue(page.view.canGoBack())
-            page.handle.onPageStarted()
+            page.handle.stop()
             page.view.goBack()
         }
         val restored = ready(page, 2)
