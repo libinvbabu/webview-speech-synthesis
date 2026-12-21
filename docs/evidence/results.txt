@@ -1,0 +1,51 @@
+Node · 11 passed
+PASS no injection in child frames or over either existing global, including undefined
+PASS synchronous API, real targets, defaults and readonly state
+PASS FIFO with delayed handshake, repeated object and callback states
+PASS property replacement, removal and EventTarget order
+PASS cancel before start, immediate replacement and stale replies
+PASS cancel after start clears batch before reentrant error handler
+PASS error advances FIFO exactly once when handler also enqueues
+PASS voice snapshot, event deduplication, explicit voice and settings snapshot
+PASS queue depth, finite numbers, fake voices and text limit
+PASS revocation and permanent close stop queued and future requests
+PASS page restoration starts a fresh identity
+
+JVM · 17 passed
+PASS delayedInitAndDuplicateCallbacks
+PASS unavailableLanguageAndVoice
+PASS acceptedButDeadEngineGetsDiscardedBeforeRetry
+PASS engineLengthLimitDoesNotTruncateOrBlock
+PASS exactOriginsAndEffectivePorts
+PASS nativeSlotRejectsConcurrentRequestsAndDoesNotFlush
+PASS cancelDuringPlaybackAndIgnoreStaleProgress
+PASS missingAndNetworkVoices
+PASS immediateFailureAndPerRequestSettings
+PASS initializationTimeoutDiscardsLateReady
+PASS failedInitAndRetry
+PASS playbackTimeoutStopsAndRecovers
+PASS localeFallbackAndExplicitSelection
+PASS absentEngine
+PASS teardownWhileLoading
+PASS cancelDuringInitDoesNotCancelReplacement
+PASS rejectAmbiguousRules
+
+Android WebView on API 35 · 14 passed
+PASS malformedOversizedSpoofedAndReplayedMessages
+PASS earlyDetectionUnicodeAndFifo
+PASS hostApprovalStopRevocationAndClose
+PASS repeatInstallAndFreshStockRollback
+PASS deniedOriginsLookalikesPortAndRedirect
+PASS burstIsBoundedBeforeVoiceResolution
+PASS existingPartialApiAndSubframeAreInert
+PASS navigationToDeniedPageStopsAndDiscardsBothItems
+PASS rendererLossStopsSpeechAndAllowsRecreation
+PASS foregroundRevocationDuringInitialization
+PASS backNavigationReestablishesSpeechWithoutReplayingOldWork
+PASS sameOriginReloadRejectsOldCommandsAndCallbacks
+PASS twoViewsCancelIndependently
+PASS teardownDuringInitAndActivityRecreation
+
+Offline eSpeak on API 35 · 2 passed
+PASS offlineEngineProgress
+PASS stoppingOneClientDoesNotCancelTheOther

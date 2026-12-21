@@ -1,0 +1,42 @@
+name: Verify
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - name: Check wrapper and JS contract
+        run: |
+          echo '81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          node --test tests/*.mjs
+      - name: Install Android SDK components
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64'
+      - name: Build, lint and verify local consumption
+        run: |
+          ./gradlew :library:testDebugUnitTest :library:lint :sample:lint :library:assembleRelease :sample:assembleDebug bundleLocalRepository
+          ./gradlew -p consumer assembleRelease
+          python3 tests/artifacts.py
+      - name: Run real WebView with fake TTS
+        run: |
+          sudo chgrp "$(id -g)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          echo no | avdmanager create avd -n speech -k 'system-images;android-35;google_apis;x86_64'
+          "$ANDROID_HOME/emulator/emulator" -avd speech -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader &
+          trap 'adb emu kill || true' EXIT
+          timeout 300 bash -c 'adb wait-for-device && until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          adb shell input keyevent 82
+          ./gradlew :library:connectedDebugAndroidTest

@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>
+  const detected = typeof window.SpeechSynthesisUtterance === 'function' &&
+    typeof window.speechSynthesis?.speak === 'function';
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Speech Lab</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f7f2;color:#17392f;font:1rem/1.45 system-ui,sans-serif}
+main{max-width:42rem;margin:auto;padding:1.15rem}
+header,.row{display:flex;gap:.55rem;align-items:center;flex-wrap:wrap}
+header{justify-content:space-between}
+h1{font-size:1.8rem;letter-spacing:-.065rem;margin:0}
+h2,label{display:block;font-size:.9rem;font-weight:650;margin:1rem 0 .4rem}
+#api{padding:.32rem .65rem;border-radius:2rem;background:#d6eddf;font-weight:600;font-size:.8rem}
+#api.missing{color:#7b3516;background:#ffe3ce}
+p{margin:.4rem 0 .9rem}
+#engine,small{font-size:.9rem;color:#486058;display:block;overflow-wrap:anywhere}
+button,textarea,select{min-height:48px;font:inherit;color:inherit;border:1px solid #a2b5ac;border-radius:.75rem;padding:.65rem;background:white;min-width:0}
+button{cursor:pointer;flex:1 1 auto;font-weight:550}
+button[aria-pressed=true]{background:#d6eddf;border-color:#155b47}
+textarea,select{display:block;width:100%}
+textarea{margin-top:.55rem;line-height:1.6;font-size:1.15rem;resize:vertical}
+select{margin-bottom:.75rem}
+button:disabled{cursor:default;opacity:.55}
+:focus-visible{outline:3px solid #366cca;outline-offset:2px}
+#speak{background:#135746;color:white;flex-grow:3}
+#cancel{color:#893814}
+.row+.row{margin-top:.55rem}
+#status{margin-top:1rem;display:block;border-left:4px solid #18705b;padding:.55rem .8rem;background:#e7eee7;font-weight:600}
+ol{font: .85rem/1.6 monospace;padding-left:2rem;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Speech Lab</h1><span id="api"></span></header>
+<p id="engine" role="status"></p>
+<div class="row" id="languages" role="group" aria-label="Example language">
+  <button lang="hi" data-lang="hi-IN">हिन्दी</button>
+  <button lang="en" data-lang="en-US">English</button>
+  <button lang="ml" data-lang="ml-IN">മലയാളം</button>
+</div>
+<label for="text">Text to speak</label>
+<textarea id="text" rows="3" dir="auto"></textarea>
+<label for="voice">Voice</label>
+<select id="voice"></select>
+<div class="row">
+  <button id="speak">Speak</button><button id="cancel">Cancel</button><button id="retry">Retry</button>
+</div>
+<div class="row"><button id="queue">Queue two</button><button id="delay">Speak after 2 s</button></div>
+<output id="status" aria-live="polite"></output>
+<h2>Event order</h2>
+<ol id="log"></ol>
+<small>Queue two reads the text twice. Delayed speech simulates a search result without using a microphone. In Chrome, check your selected voice before entering private text.</small>
+</main>
+<script>
+'use strict';
+const byId = id => document.getElementById(id);
+const examples = {
+  'hi-IN': 'अब नीचे पशु देखलो, दस लीटर दूध देने वाली गाय',
+  'en-US': 'The morning train crosses the river at sunrise.',
+  'ml-IN': 'നമസ്കാരം, ഇന്ന് നല്ല കാലാവസ്ഥയാണ്.'
+};
+const synth = detected ? window.speechSynthesis : null;
+const input = byId('text'), select = byId('voice');
+let lang, count = 0, timer, voices = [];
+const live = new Set();
+function showStatus(message) { byId('status').textContent = message; }
+function log(message) {
+  const row = document.createElement('li');
+  row.textContent = message;
+  const list = byId('log');
+  list.appendChild(row);
+  if (list.children.length > 16) { list.firstChild.remove(); list.start++; }
+}
+function refresh() {
+  const previous = select.value;
+  const all = synth ? synth.getVoices() : [];
+  voices = all.filter(v => v.lang.split(/[-_]/)[0] === lang.split('-')[0]);
+  voices.sort((a,b) => Number(b.lang === lang) - Number(a.lang === lang) ||
+    Number(b.localService) - Number(a.localService) || Number(b.default) - Number(a.default));
+  select.replaceChildren();
+  for (const v of voices) {
+    select.add(new Option(v.name + ' · ' + v.lang + (v.localService ? ' · local' : ' · remote'), v.voiceURI));
+  }
+  if (voices.some(v => v.voiceURI === previous)) select.value = previous;
+  if (!voices.length) select.add(new Option('No listed voice · ' + lang, ''));
+  select.disabled = !voices.length;
+  byId('engine').textContent = !synth ? 'No synthesis API. Enable speech in the app or open this page in Chrome.' :
+    !all.length ? 'Waiting for voices. If none appear, check the TTS engine and offline data.' :
+    !voices.length ? 'No voice for ' + lang + '. Install offline speech data, then reload.' :
+    'Voices ready · ' + voices.length + ' matching ' + lang;
+}
+function choose(tag) {
+  lang = tag;
+  input.lang = tag;
+  input.value = examples[tag];
+  for (const b of document.querySelectorAll('[data-lang]')) b.setAttribute('aria-pressed', String(b.dataset.lang === lang));
+  refresh();
+}
+function speak() {
+  const u = new SpeechSynthesisUtterance(input.value);
+  u.lang = lang;
+  const voice = voices.find(v => v.voiceURI === select.value);
+  if (voice) u.voice = voice;
+  const label = '#' + (++count) + ' ' + lang + ' ';
+  live.add(u);
+  log(label + 'queued');
+  showStatus('Queued');
+  u.onstart = () => { log(label + 'start'); showStatus('Speaking'); };
+  u.onend = () => { live.delete(u); log(label + 'end'); showStatus('Done'); };
+  u.onerror = e => { live.delete(u); log(label + e.error); showStatus('Error · ' + e.error); };
+  synth.speak(u);
+}
+byId('api').textContent = detected ? 'API at document start' : 'API absent at start';
+byId('api').classList.toggle('missing', !detected);
+for (const b of document.querySelectorAll('[data-lang]')) b.onclick = () => choose(b.dataset.lang);
+choose('hi-IN');
+showStatus(detected ? 'Choose a voice and tap Speak' : 'Speech unavailable');
+for (const id of ['speak','queue','cancel','delay','retry']) byId(id).disabled = !detected;
+if (synth) {
+  synth.addEventListener('voiceschanged', () => { refresh(); log('voiceschanged'); });
+  byId('speak').onclick = speak;
+  byId('retry').onclick = () => { refresh(); speak(); };
+  byId('queue').onclick = () => { speak(); speak(); };
+  byId('cancel').onclick = () => { clearTimeout(timer); synth.cancel(); showStatus('Stopped'); };
+  byId('delay').onclick = () => {
+    clearTimeout(timer);
+    showStatus('Waiting for result…');
+    timer = setTimeout(speak, 2000);
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { clearTimeout(timer); synth.cancel(); }
+  });
+}
+</script>
+</body>
+</html>
