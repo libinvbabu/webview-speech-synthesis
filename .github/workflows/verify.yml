@@ -24,7 +24,10 @@ jobs:
           node --test tests/*.mjs
       - name: Install Android SDK components
         run: |
-          sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            'platforms;android-36' 'build-tools;35.0.0' 'platform-tools' 'emulator' \
+            'system-images;android-35;google_apis;x86_64'
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - name: Build, lint and verify local consumption
         run: |
           ./gradlew :library:testDebugUnitTest :library:lint :sample:lint :library:assembleRelease :sample:assembleDebug bundleLocalRepository
@@ -34,7 +37,8 @@ jobs:
         run: |
           sudo chgrp "$(id -g)" /dev/kvm
           sudo chmod g+rw /dev/kvm
-          echo no | avdmanager create avd -n speech -k 'system-images;android-35;google_apis;x86_64'
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
+            -n speech -k 'system-images;android-35;google_apis;x86_64'
           "$ANDROID_HOME/emulator/emulator" -avd speech -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader &
           trap 'adb emu kill || true' EXIT
           timeout 300 bash -c 'adb wait-for-device && until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
