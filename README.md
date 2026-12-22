@@ -1,30 +1,79 @@
 # WebView Speech Synthesis for Android
 
-Let a trusted page call `window.speechSynthesis.speak()` in an Android WebView. The host installs a document-start script backed by Android TextToSpeech. A page that already uses the supported Web Speech API needs no edits, imports, backend or key.
+[![Verify](https://github.com/libinvbabu/webview-speech-synthesis/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/libinvbabu/webview-speech-synthesis/actions/workflows/verify.yml) · [Apache 2.0](LICENSE) · [Compatibility](docs/compatibility.md) · [Security](SECURITY.md)
 
-**0.1.0 candidate · local builds only.** No public Maven Central artifact is available. Android API 23+ with a WebView provider supporting both WebKit features below. You must control the Android host. A website alone cannot change another app's WebView. [Chromium's WebView delegate](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/android_webview/lib/aw_main_delegate.cc) currently disables speech synthesis. Chrome and even partial existing implementations are left alone.
+Use `window.speechSynthesis` in Android WebView. The library connects a trusted page to Android’s `TextToSpeech` engine before the page’s first script runs. If your page already uses the supported Web Speech API calls, you only need to change the Android app.
 
-[Compatibility](docs/compatibility.md) · [Security and privacy](SECURITY.md) · [Evidence](docs/verification.md) · [Design and prior art](docs/decisions.md) · [Build and release](docs/release.md)
+**0.1.0 release candidate** · [Install from a local build](#add-the-library) · Not yet on Maven Central
 
-## Try the same page twice
+[Try the demo](#try-the-demo) · [Android setup](#integrate-before-the-first-navigation) · [JavaScript](#page-example) · [Troubleshooting](#troubleshooting)
 
-With JDK 17, SDK platform 36, build tools 35.0.0 and a connected test device, run
+## Try the demo
+
+The [sample app](sample/src/main/java/dev/webview/sample/MainActivity.kt) opens the [same HTML page](sample/src/main/assets/index.html) in two fresh WebViews. Compare the API available to the page at startup.
+
+| Stock WebView | Speech enabled |
+| :---: | :---: |
+| <img src="docs/evidence/rollback.png" width="220" alt="Stock WebView reports API absent at start and disables Speak"> | <img src="docs/evidence/hindi-queue.png" width="220" alt="Enabled WebView lists a local Hindi voice and completes two requests in order"> |
+
+*Screenshots from the [earlier emulator demo](docs/verification-3c5df6c.md). The [0.1.0 device test](docs/verification.md#physical-google-tts-on-010) confirmed audible Hindi playback offline with Google TTS.*
+
+From the repository root, with JDK 17, Android SDK 36, Build Tools 35.0.0 and a connected device or emulator, run
 
 ```sh
 ./gradlew :sample:installDebug
 adb shell am start -n dev.webview.sample/.MainActivity
 ```
 
-Start in **Stock**, then tap **Enable speech**. Each button opens a fresh WebView at exactly the same URL. The badge records what the first inline script saw. Select a language and voice, then use **Speak**, **Queue two** or **Speak after 2 s**. The last option simulates an asynchronous result with no microphone. **Cancel** also clears the page timer. Native **Stop** stops current and queued speech. Use **Stock** again to roll back.
+1. Start in **Stock**, then tap **Enable speech**.
+2. Choose Hindi, English or Malayalam with an installed voice. Tap **Queue two** to hear the same text twice.
+3. Tap **Stop** during the first reading, then **Retry**. Tap **Stock** to return to the original behavior.
 
-The [standalone HTML](sample/src/main/assets/index.html) is the actual APK asset. To compare in desktop Chrome, run `python3 -m http.server 8080 --bind 127.0.0.1 --directory sample/src/main/assets` and open [localhost](http://127.0.0.1:8080/). The browser chooses its own engine and privacy policy. Do not use sensitive text.
+## Page example
+
+Once the host has enabled speech, a page can read a search result aloud from a button click.
+
+```html
+<button type="button" id="speak">Read aloud</button>
+<output id="status" aria-live="polite"></output>
+<script>
+  const button = document.getElementById("speak");
+  const statusText = document.getElementById("status");
+  const synth = window.speechSynthesis;
+
+  if (typeof synth?.speak !== "function" ||
+      typeof window.SpeechSynthesisUtterance !== "function") {
+    button.disabled = true;
+    statusText.textContent = "Speech unavailable";
+  } else {
+    button.onclick = () => {
+      const utterance = new SpeechSynthesisUtterance("दस लीटर दूध देने वाली गाय");
+      utterance.lang = "hi-IN";
+      utterance.onstart = () => { statusText.textContent = "Speaking"; };
+      utterance.onend = () => { statusText.textContent = "Done"; };
+      utterance.onerror = event => { statusText.textContent = event.error; };
+      synth.speak(utterance);
+    };
+  }
+</script>
+```
+
+To offer a voice picker, read `synth.getVoices()` and refresh on `voiceschanged`. The list may start empty. Set `utterance.voice` to a returned voice before calling `speak()`. Available voices and pronunciation depend on the device’s speech engine.
 
 ## Add the library
 
-Run `./gradlew bundleLocalRepository` here. Extract `build/distributions/webview-speech-synthesis-local-maven.zip` into a directory called `speech-repo` at your app's root. Add this repository alongside Google and Maven Central in your existing settings. These are example **local** coordinates.
+You need control of the Android host, **Android API 23+**, and a WebView provider with both `WEB_MESSAGE_LISTENER` and `DOCUMENT_START_SCRIPT`. Check the installation result at runtime. The library only injects into the top-level page when both `speechSynthesis` and `SpeechSynthesisUtterance` are absent.
+
+Build the local Maven repository with the default settings.
+
+```sh
+./gradlew bundleLocalRepository
+```
+
+Extract `build/distributions/webview-speech-synthesis-local-maven.zip` into `speech-repo/` at the root of the consuming Android project. Confirm that `speech-repo/local/example/` exists. The Gradle filter below restricts this module to that folder.
 
 ```kotlin
-// settings.gradle.kts
+// settings.gradle.kts — merge into your existing repositories block
 dependencyResolutionManagement {
     repositories {
         exclusiveContent {
@@ -41,100 +90,74 @@ dependencyResolutionManagement {
 // app/build.gradle.kts
 dependencies {
     implementation("local.example:webview-speech-synthesis:0.1.0")
-    // Needed if your own code uses WebViewAssetLoader as shown below.
-    implementation("androidx.webkit:webkit:1.14.0")
 }
 ```
 
-The POM supplies Kotlin stdlib and AndroidX WebKit. No copied JavaScript, consumer keep-all rule or asset generation step. If using `library/build/outputs/aar/library-release.aar` directly, also declare `androidx.webkit:webkit:1.14.0` and `org.jetbrains.kotlin:kotlin-stdlib:2.2.21`. An app directly using WebViewAssetLoader should declare WebKit on its compile classpath.
+Gradle resolves the runtime dependencies. The AAR includes the script. If your app uses `WebViewAssetLoader` directly, add `implementation("androidx.webkit:webkit:1.14.0")`. For a standalone AAR, declare both that dependency and `org.jetbrains.kotlin:kotlin-stdlib:2.2.21` yourself.
 
 ## Integrate before the first navigation
 
-Reserve one WebView for content you trust completely. Configure JavaScript yourself. Forward the following events from **your existing client** on the main thread. The example assumes a new view and your own page at `src/main/assets/index.html`. The [sample Activity](sample/src/main/java/dev/webview/sample/MainActivity.kt) shows the full lifecycle and navigation policy.
+> [!IMPORTANT]
+> Allow only exact HTTPS origins you control. Every script on an allowed origin can request speech while the host grants access. Use a dedicated WebView, restrict navigation and keep untrusted uploads off that origin. Read the [trust model](SECURITY.md#trust-model) before enabling speech.
+
+Use a fresh WebView on the main thread. Keep the handle in the Activity and forward callbacks from your existing `WebViewClient`.
+
+- **Hosted page** — Declare `android.permission.INTERNET` in the app and replace the example origin below.
+- **Bundled HTML** — Follow the [offline Kotlin sample](sample/src/main/java/dev/webview/sample/MainActivity.kt) using `WebViewAssetLoader` with network loads blocked.
+
+### Kotlin
 
 ```kotlin
-import android.graphics.Bitmap
-import android.view.ViewGroup
-import android.webkit.RenderProcessGoneDetail
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
 import android.webkit.WebView
-import android.webkit.WebViewClient
-import androidx.webkit.WebViewAssetLoader
 import dev.webview.speech.WebViewSpeechSynthesis
 
-// In the Activity, after creating a fresh WebView.
-webView.settings.javaScriptEnabled = true
-webView.settings.allowFileAccess = false
-webView.settings.allowContentAccess = false
-webView.settings.blockNetworkLoads = true // bundled content only
-val loader = WebViewAssetLoader.Builder()
-    .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
-    .build()
-val installation = WebViewSpeechSynthesis.install(
-    webView = webView,
-    allowedOrigins = setOf("https://appassets.androidplatform.net")
-)
-val speech = installation.handle   // retain as an Activity field
-if (speech == null) {
-    // Inspect installation.status and show a stock-mode fallback.
-}
+// Activity field
+private var speech: WebViewSpeechSynthesis.Handle? = null
 
-webView.webViewClient = object : WebViewClient() {
-    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-        loader.shouldInterceptRequest(request.url)
-
-    override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
-        speech?.onPageStarted()
+// Inside the Activity, before the first load
+private fun configureSpeech(webView: WebView) {
+    webView.settings.apply {
+        javaScriptEnabled = true
+        allowFileAccess = false
+        allowContentAccess = false
     }
-    override fun onPageCommitVisible(view: WebView, url: String?) {
-        speech?.onPageCommitVisible()
-    }
-    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-        speech?.close()
-        (view.parent as? ViewGroup)?.removeView(view)
-        view.destroy()
-        return true  // recreate a fresh WebView before further navigation
-    }
+    val result = WebViewSpeechSynthesis.install(
+        webView,
+        allowedOrigins = setOf("https://app.example.com") // No path or trailing slash
+    )
+    speech = result.handle
 }
-// After a native user action while resumed, approve this foreground session.
-speech?.setForeground(true)
-webView.loadUrl("https://appassets.androidplatform.net/assets/index.html")
 ```
-
-For your own HTTPS site, omit the asset loader, its request handler and the bundled-only network block. Declare the host app's internet permission and substitute your site's exact origin and page URL. Do not include a trailing slash in an origin.
 
 ### Java
 
+Use the same WebView settings and keep `speech` as a `WebViewSpeechSynthesis.Handle` field.
+
 ```java
-import dev.webview.speech.WebViewSpeechSynthesis;
-import java.util.Collections;
-
-webView.getSettings().setJavaScriptEnabled(true);
+// Inside the Activity, after configuring the WebView
 WebViewSpeechSynthesis.Installation result = WebViewSpeechSynthesis.install(
-    webView, Collections.singleton("https://appassets.androidplatform.net"));
-WebViewSpeechSynthesis.Handle speech = result.getHandle();
-if (speech != null) {
-    // Wire the same lifecycle callbacks before loading content.
-    speech.setForeground(true); // only after host approval while resumed
-} else {
-    showStatus(result.getStatus().name());
-}
+    webView, java.util.Collections.singleton("https://app.example.com"));
+speech = result.getHandle();
 ```
-
-The [independent Java consumer](consumer/src/main/java/dev/webview/consumer/ConsumerActivity.java) compiles the lifecycle callbacks against the Maven artifact with R8 and resource shrinking.
 
 ### Host checklist
 
-* Inspect `INSTALLED`, `ALREADY_INSTALLED`, `INVALID_ORIGINS`, `JAVASCRIPT_DISABLED`, `UNSUPPORTED` or `FAILED`. Only the first returns a handle. Keep it. Check feature availability through the install result, independently of Android version. Both `WEB_MESSAGE_LISTENER` and `DOCUMENT_START_SCRIPT` are required.
-* Forward actual main-frame `onPageStarted()` and `onPageCommitVisible()`. A finish callback cannot authorize speech. Before a known full reload you can also invalidate immediately via `speech?.onPageStarted()`. See the history migration below.
-* Approval defaults off. Call `setForeground(true)` only while visible and authorized. Call `setForeground(false)` before pausing, hiding or switching away. Reapprove on resume only if the original consent still applies. This lets a delayed read-back run while the approved page stays visible.
-* Use `stop()` to cancel speech without revoking future calls. To disable speech permanently call `close()` before removing or destroying the WebView, also on renderer loss. Closing twice is safe. Remove installation from the host and navigate afresh or make a new view for stock behavior.
-* An origin trusts **all** its scripts and paths. See [the security model](SECURITY.md) before using network content.
+Install the library and wire the callbacks **before** calling `loadUrl()`. Only `INSTALLED` returns a handle. If the result is `UNSUPPORTED`, keep the stock WebView and offer a text fallback. Speech starts disabled.
+
+| When | Host action |
+| --- | --- |
+| Main frame starts loading | Forward `WebViewClient.onPageStarted` to `speech?.onPageStarted()`. |
+| New page becomes visible | Forward `onPageCommitVisible` to `speech?.onPageCommitVisible()`. The bridge waits for this callback. |
+| User enables speech while the view is visible and resumed | Call `speech?.setForeground(true)`. |
+| Before pause, hiding the view or switching tabs | Call `speech?.setForeground(false)`. Reapprove on resume only if consent still applies. |
+| User presses Stop | Call `speech?.stop()` to clear playback and keep approval. |
+| Renderer loss or teardown | Call `speech?.close()` before destroying the view. Clear the handle and create a fresh view for recovery. |
+
+See the full [Kotlin Activity](sample/src/main/java/dev/webview/sample/MainActivity.kt) and [Java consumer](consumer/src/main/java/dev/webview/consumer/ConsumerActivity.java) for callback signatures, cleanup and renderer handling.
 
 ### Migration for Back and Forward
 
-Replace the previous preemptive `onPageStarted()` call before history moves with `stop()`. Do this for fragment changes and any navigation that could leave the current document alive. The same rule applies to Forward and `goBackOrForward`. Continue forwarding **both** real WebViewClient callbacks. The sample creates fresh views and needs no history handler. The page needs no changes.
+Call `stop()` before Back, Forward, `goBackOrForward()` or a fragment change. Calling `onPageStarted()` preemptively can disable speech for a single-page app that keeps the same document. Continue forwarding real navigation callbacks.
 
 ```kotlin
 if (webView.canGoBack()) {
@@ -150,30 +173,52 @@ if (webView.canGoForward()) {
 }
 ```
 
-Stop cancels the old queue and keeps a surviving document usable, even if traversal is interrupted. An actual document start invalidates the old binding. Only a native visible commit permits a new handshake.
+## Supported features and limits
 
-### Stop and provider delays
+| Feature | Behavior in 0.1.0 |
+| --- | --- |
+| Speech output | Plain text, language, voice, rate, pitch and volume. Up to 4,000 UTF-16 units per request, or the engine limit if lower. |
+| Queue | `speak()`, `cancel()`, `pending` and `speaking`. Up to 32 items and 16 native submissions per second per view. |
+| Events | `start`, `end`, `error` and `voiceschanged`. |
+| Outside this version | Speech recognition, pause and resume, SSML, word boundaries and background narration. |
 
-A native Stop before the first handshake cancels the whole unacknowledged batch, including requests queued before the reply arrives. Submit a replacement from the cancellation handler or after the handshake. Site timers remain under page control. See [cancellation details](docs/compatibility.md#cancellation-boundary).
+**Voice privacy**
 
-Android TTS calls run on a serial worker per binding. Keep host callbacks on the main thread. Stop and close retire work immediately. An engine already executing a call can delay physical silence or resource cleanup. Up to eight simultaneous bindings can be active or awaiting shutdown per process.
+By default the library selects installed voices marked local by the engine. Android passes the text to the selected TTS service, which has its own permissions. The local flag alone cannot guarantee privacy. Enabling `allowNetworkVoices = true` permits voices that may send text off-device. See [data handling](SECURITY.md#data-handling).
 
-## Page example
+**Cancellation**
 
-```js
-function showStatus(message) {
-  document.getElementById('status').textContent = message;
-}
-document.getElementById('speak').onclick = () => {
-  const u = new SpeechSynthesisUtterance("अब नीचे पशु देखलो, दस लीटर दूध देने वाली गाय");
-  u.lang = "hi-IN";
-  u.onstart = () => showStatus("Speaking");
-  u.onend = () => showStatus("Done");
-  u.onerror = e => showStatus(e.error);
-  window.speechSynthesis.speak(u);
-};
-```
+A native Stop before the first handshake clears the whole unacknowledged queue. Cancel page timers separately. A busy provider may delay silence or shutdown. See [cancellation behavior](docs/compatibility.md#cancellation-boundary) and [engine limits](docs/compatibility.md#engine-stalls).
 
-Allow for an empty initial `getVoices()`. Listen for `voiceschanged` and match by language or voiceURI. Offline voices are required by default. See [language troubleshooting](docs/compatibility.md#troubleshooting). Pause, resume, SSML and word boundaries are outside this version's scope.
+## Troubleshooting
 
-[Apache-2.0](LICENSE) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
+| Symptom | First check |
+| --- | --- |
+| API missing | Inspect `result.status`, JavaScript settings, exact origin and WebView feature support. Install before the first navigation. |
+| Empty voices | Check foreground approval and both navigation callbacks. Wait for `voiceschanged` and verify installed voice data. |
+| `language-unavailable` | Install offline data for the requested language in Android TTS settings and reload. |
+| `not-allowed` after Back | Check [history handling](#migration-for-back-and-forward), foreground approval and queue limits. |
+
+See the [compatibility matrix](docs/compatibility.md) for error codes, voice selection and timeouts.
+
+## The story behind this project
+
+In 2020, I was building a feature for farmers in India. I wanted them to hear their search results read aloud in Hindi. It worked in Chrome. I opened the same page inside our Android app, and WebView went silent.
+
+On December 10, 2020, I [left a comment on Chromium issue #40417848](https://issues.chromium.org/issues/40417848#comment58).
+
+> Any update on this? We are keen to implement this feature in webview.
+
+Five months later, another developer [wished the issue a happy sixth birthday](https://issues.chromium.org/issues/40417848#comment62).
+
+By December 2026, even *my comment* was six years old.
+
+That’s when I decided to stop waiting. With the help of AI, I built this library so the same JavaScript could use Android’s speech engine. With the phone in airplane mode, the sample app [read the Hindi search result aloud](docs/verification.md#physical-google-tts-on-010). Twice.
+
+Hopefully, the next developer who finds that thread won’t have to wait six years.
+
+## Verification and contributing
+
+The [verification report](docs/verification.md) covers an API 35 emulator with eSpeak and a physical API 37 phone with Google TTS. API 23 and a second physical TTS engine still need validation.
+
+[Build and test](docs/release.md) · [Design decisions](docs/decisions.md) · [Chromium issue 40417848](https://issues.chromium.org/issues/40417848) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [License](LICENSE)
